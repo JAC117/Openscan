@@ -1,16 +1,18 @@
-"""Standalone TCP ELM327 / STN2120 Emulator wrapping VirtualFordAdapter.
-
-Connect Openscan (or any ELM327/STN client) via Wi-Fi / TCP URL:
-    socket://127.0.0.1:35000
-"""
+"""Standalone TCP ELM327 / STN2120 Emulator wrapping VirtualFordAdapter with live reconfiguration."""
 
 from __future__ import annotations
 
+import io
+from pathlib import Path
 import socket
 import threading
+from typing import Any
+import zipfile
 
+from openscan.asbuilt.formats import parse_asbuilt_auto
 from openscan.database.loader import VehicleDatabase
 from openscan.protocols.isotp import FlowControlFrame, IsoTpReassembler, segment_isotp
+from openscan.protocols.uds import DID_VIN
 from simulator.virtual_ford import VirtualFordAdapter
 
 
@@ -36,9 +38,13 @@ class Elm327TcpSimulatorServer:
         emulate_stn: bool = True,
     ) -> None:
         self.db = VehicleDatabase()
+        self._lock = threading.RLock()
         self.profile = self.db.get_profile(profile_id)
         self.virtual = VirtualFordAdapter(self.profile)
         self.virtual.connect()
+        self.custom_vin: str | None = None
+        self.uploaded_files: list[dict[str, Any]] = []
+
         self.host = host
         self.requested_port = port
         self.emulate_stn = emulate_stn
@@ -50,6 +56,136 @@ class Elm327TcpSimulatorServer:
     @property
     def url(self) -> str:
         return f"socket://{self.host}:{self.actual_port}"
+
+    @property
+    def active_vin(self) -> str:
+        return self.custom_vin or self.profile.sample_vin
+
+    def status(self) -> dict[str, Any]:
+        with self._lock:
+            modules: list[dict[str, Any]] = []
+            for bus in ("HS-CAN", "MS-CAN"):
+                for tx_id, ecu in self.virtual._ecus_by_bus[bus].items():
+                    modules.append(
+                        {
+                            "acronym": ecu.definition.acronym,
+                            "name": ecu.definition.name,
+                            "bus": bus,
+                            "tx_id": f"0x{tx_id:03X}",
+                            "asbuilt_blocks": len(ecu.definition.asbuilt_blocks),
+                            "dtc_count": len(ecu.dtcs),
+                        }
+                    )
+            return {
+                "endpoint": self.url,
+                "profile_id": self.profile.id,
+                "vehicle_name": self.profile.display_name,
+                "vin": self.active_vin,
+                "available_profiles": [
+                    {
+                        "id": p.id,
+                        "display_name": p.display_name,
+                        "sample_vin": p.sample_vin,
+                        "module_count": len(p.modules),
+                    }
+                    for p in self.db.list_profiles()
+                ],
+                "modules": modules,
+                "uploaded_files": list(self.uploaded_files),
+            }
+
+    def switch_profile(self, profile_id: str, custom_vin: str | None = None) -> dict[str, Any]:
+        with self._lock:
+            new_profile = self.db.get_profile(profile_id)
+            new_virtual = VirtualFordAdapter(new_profile)
+            new_virtual.connect()
+
+            clean_vin = (custom_vin or "").strip().upper() or None
+            if clean_vin:
+                self._apply_vin_to_ecus(new_virtual, clean_vin)
+
+            self.profile = new_profile
+            self.virtual = new_virtual
+            self.custom_vin = clean_vin
+            self.uploaded_files.clear()
+            return self.status()
+
+    def reset_vehicle(self) -> dict[str, Any]:
+        with self._lock:
+            return self.switch_profile(self.profile.id, custom_vin=None)
+
+    @staticmethod
+    def _apply_vin_to_ecus(virtual: VirtualFordAdapter, vin: str) -> None:
+        vin_bytes = vin.encode("ascii", errors="ignore")
+        for bus_map in virtual._ecus_by_bus.values():
+            for ecu in bus_map.values():
+                ecu.vin = vin
+                ecu.dids[DID_VIN] = vin_bytes
+
+    def _apply_parsed_file(self, filename: str, text: str) -> dict[str, Any]:
+        parsed = parse_asbuilt_auto(text, filename=filename)
+        valid_cs = sum(1 for b in parsed.blocks if b.checksum_valid)
+
+        block_index: dict[str, tuple[Any, int, int]] = {}
+        for bus_map in self.virtual._ecus_by_bus.values():
+            for ecu in bus_map.values():
+                for blk in ecu.definition.asbuilt_blocks:
+                    block_index[blk.block.upper()] = (ecu, blk.did, blk.data_length)
+
+        applied_blocks = 0
+        for rec in parsed.blocks:
+            hit = block_index.get(rec.label.upper())
+            if hit is not None:
+                ecu, did, expected_len = hit
+                if len(rec.data) == expected_len:
+                    ecu.dids[did] = rec.data
+                    applied_blocks += 1
+
+        if parsed.vin and len(parsed.vin) >= 11:
+            self.custom_vin = parsed.vin
+            self._apply_vin_to_ecus(self.virtual, parsed.vin)
+
+        summary = {
+            "filename": filename,
+            "format": parsed.file_format,
+            "vin": parsed.vin,
+            "total_blocks": len(parsed.blocks),
+            "valid_checksums": valid_cs,
+            "applied_blocks": applied_blocks,
+        }
+        self.uploaded_files.insert(0, summary)
+        self.uploaded_files = self.uploaded_files[:50]
+        return summary
+
+    def load_uploaded_file(self, filename: str, raw_bytes: bytes) -> dict[str, Any]:
+        """Load an uploaded .abt, .ab XML, or Master_Backup .zip archive into the simulator."""
+        with self._lock:
+            lower = filename.lower()
+            summaries: list[dict[str, Any]] = []
+
+            if lower.endswith(".zip"):
+                with zipfile.ZipFile(io.BytesIO(raw_bytes)) as zf:
+                    for member in sorted(zf.namelist()):
+                        if member.endswith("/"):
+                            continue
+                        member_name = Path(member).name
+                        if member_name.lower().endswith((".abt", ".ab")):
+                            text = zf.read(member).decode("utf-8", errors="replace")
+                            summaries.append(self._apply_parsed_file(member_name, text))
+                if not summaries:
+                    raise ValueError("ZIP archive contains no .abt or .ab files")
+            else:
+                text = raw_bytes.decode("utf-8", errors="replace")
+                summaries.append(self._apply_parsed_file(filename, text))
+
+            return {
+                "loaded_count": len(summaries),
+                "total_blocks": sum(s["total_blocks"] for s in summaries),
+                "valid_checksums": sum(s["valid_checksums"] for s in summaries),
+                "applied_blocks": sum(s["applied_blocks"] for s in summaries),
+                "files": summaries,
+                "status": self.status(),
+            }
 
     def start(self) -> None:
         self._sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -72,7 +208,8 @@ class Elm327TcpSimulatorServer:
         if self._thread is not None:
             self._thread.join(timeout=2.0)
             self._thread = None
-        self.virtual.disconnect()
+        with self._lock:
+            self.virtual.disconnect()
 
     def _accept_loop(self) -> None:
         assert self._sock is not None
@@ -111,96 +248,93 @@ class Elm327TcpSimulatorServer:
                     conn.sendall((resp + "\r>").encode("ascii"))
 
     def _process_command(self, cmd: str, state: _ClientState) -> str:
-        if cmd == "ATZ":
-            self.virtual.set_bus("HS-CAN")
-            state.tx_id = 0x7DF
-            state.rx_id = 0x7E8
-            state.caf_enabled = True
-            state.responses_enabled = True
-            state.stn_seg_tx = False
-            state.reassembler.reset()
-            return "ELM327 v2.3"
-        if cmd == "STI":
-            if not self.emulate_stn:
-                return "?"
-            return f"STN2120 v5.6.5 (Openscan Standalone Sim: {self.profile.id})"
-        if cmd == "STCSEGT1":
-            if not self.emulate_stn:
-                return "?"
-            state.stn_seg_tx = True
-            return "OK"
-        if cmd == "STCSEGT0":
-            if not self.emulate_stn:
-                return "?"
-            state.stn_seg_tx = False
-            return "OK"
-        if cmd in ("STP33", "ATSP6"):
-            if cmd == "STP33" and not self.emulate_stn:
-                return "?"
-            self.virtual.set_bus("HS-CAN")
-            return "OK"
-        if cmd in ("STP53", "ATSPB"):
-            if cmd == "STP53" and not self.emulate_stn:
-                return "?"
-            self.virtual.set_bus("MS-CAN")
-            return "OK"
-        if cmd == "ATCAF0":
-            state.caf_enabled = False
-            state.reassembler.reset()
-            return "OK"
-        if cmd == "ATCAF1":
-            state.caf_enabled = True
-            state.reassembler.reset()
-            return "OK"
-        if cmd == "ATR0":
-            state.responses_enabled = False
-            return "OK"
-        if cmd == "ATR1":
-            state.responses_enabled = True
-            return "OK"
-        if cmd.startswith("ATSH") and len(cmd) >= 7:
-            state.tx_id = int(cmd[4:7], 16)
-            state.rx_id = state.tx_id + 0x08
-            state.reassembler.reset()
-            return "OK"
-        if cmd.startswith("ATCRA") and len(cmd) >= 8:
-            state.rx_id = int(cmd[5:8], 16)
-            return "OK"
-        if cmd.startswith("AT"):
-            return "OK"
-        if cmd.startswith("ST"):
-            return "OK" if self.emulate_stn else "?"
+        with self._lock:
+            if cmd == "ATZ":
+                self.virtual.set_bus("HS-CAN")
+                state.tx_id = 0x7DF
+                state.rx_id = 0x7E8
+                state.caf_enabled = True
+                state.responses_enabled = True
+                state.stn_seg_tx = False
+                state.reassembler.reset()
+                return "ELM327 v2.3"
+            if cmd == "STI":
+                if not self.emulate_stn:
+                    return "?"
+                return f"STN2120 v5.6.5 (Openscan Standalone Sim: {self.profile.id})"
+            if cmd == "STCSEGT1":
+                if not self.emulate_stn:
+                    return "?"
+                state.stn_seg_tx = True
+                return "OK"
+            if cmd == "STCSEGT0":
+                if not self.emulate_stn:
+                    return "?"
+                state.stn_seg_tx = False
+                return "OK"
+            if cmd in ("STP33", "ATSP6"):
+                if cmd == "STP33" and not self.emulate_stn:
+                    return "?"
+                self.virtual.set_bus("HS-CAN")
+                return "OK"
+            if cmd in ("STP53", "ATSPB"):
+                if cmd == "STP53" and not self.emulate_stn:
+                    return "?"
+                self.virtual.set_bus("MS-CAN")
+                return "OK"
+            if cmd == "ATCAF0":
+                state.caf_enabled = False
+                state.reassembler.reset()
+                return "OK"
+            if cmd == "ATCAF1":
+                state.caf_enabled = True
+                state.reassembler.reset()
+                return "OK"
+            if cmd == "ATR0":
+                state.responses_enabled = False
+                return "OK"
+            if cmd == "ATR1":
+                state.responses_enabled = True
+                return "OK"
+            if cmd.startswith("ATSH") and len(cmd) >= 7:
+                state.tx_id = int(cmd[4:7], 16)
+                state.rx_id = state.tx_id + 0x08
+                state.reassembler.reset()
+                return "OK"
+            if cmd.startswith("ATCRA") and len(cmd) >= 8:
+                state.rx_id = int(cmd[5:8], 16)
+                return "OK"
+            if cmd.startswith("AT"):
+                return "OK"
+            if cmd.startswith("ST"):
+                return "OK" if self.emulate_stn else "?"
 
-        # Treat as hex CAN / UDS payload
-        try:
-            payload = bytes.fromhex(cmd.replace(" ", ""))
-        except ValueError:
-            return "?"
+            try:
+                payload = bytes.fromhex(cmd.replace(" ", ""))
+            except ValueError:
+                return "?"
 
-        if not state.caf_enabled:
-            # Raw 8-byte ISO-TP frame mode (ATCAF0)
-            completed, needs_fc = state.reassembler.feed(payload)
-            if needs_fc:
-                fc = FlowControlFrame().to_bytes()
-                return f"{state.rx_id:03X}{fc.hex().upper()}"
-            if completed is None:
-                return "" if not state.responses_enabled else "NO DATA"
-            uds_req = completed
-        else:
-            # ATCAF1: generic ELM327 hardware rejects >7-byte TX unless STN STCSEGT1 is active
-            if len(payload) > 7 and not (self.emulate_stn and state.stn_seg_tx):
-                return "DATA ERROR"
-            uds_req = payload
+            if not state.caf_enabled:
+                completed, needs_fc = state.reassembler.feed(payload)
+                if needs_fc:
+                    fc = FlowControlFrame().to_bytes()
+                    return f"{state.rx_id:03X}{fc.hex().upper()}"
+                if completed is None:
+                    return "" if not state.responses_enabled else "NO DATA"
+                uds_req = completed
+            else:
+                if len(payload) > 7 and not (self.emulate_stn and state.stn_seg_tx):
+                    return "DATA ERROR"
+                uds_req = payload
 
-        try:
-            uds_resp = self.virtual.send_isotp(state.tx_id, state.rx_id, uds_req)
-        except TimeoutError:
-            return "NO DATA"
+            try:
+                uds_resp = self.virtual.send_isotp(state.tx_id, state.rx_id, uds_req)
+            except TimeoutError:
+                return "NO DATA"
 
-        if not state.responses_enabled:
-            return ""
+            if not state.responses_enabled:
+                return ""
 
-        # Format as ELM327 ATH1 ISO-TP frames (e.g. "72E0662DE1A0101000100")
-        frames = segment_isotp(uds_resp)
-        lines = [f"{state.rx_id:03X}{frame.hex().upper()}" for frame in frames]
-        return "\r".join(lines)
+            frames = segment_isotp(uds_resp)
+            lines = [f"{state.rx_id:03X}{frame.hex().upper()}" for frame in frames]
+            return "\r".join(lines)
