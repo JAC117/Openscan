@@ -25,27 +25,31 @@ An open-source, cross-platform Ford, Lincoln, and Mazda automotive diagnostics a
 - **Live CAN / UDS Bus Monitor**:
   - Real-time WebSocket stream of raw CAN frames and decoded UDS services (`0x10`, `0x11`, `0x14`, `0x19`, `0x22`, `0x2E`, `0x31`, `0x3E`, `0x7F`).
 
-## Quick Start
+## Quick Start (Single-File Launch)
 
-### 1. Backend (Python 3.12+)
+### One-Command / One-Click Launch
+- **Windows**: Double-click **`launch_openscan.bat`** (or run `python openscan.py`)
+- **macOS / Linux**: Run **`python3 openscan.py`** (or `./openscan.py`)
+
+`openscan.py` automatically creates the Python virtual environment, installs dependencies, builds the frontend UI on first launch, starts the local workstation server, and opens your browser.
+
+Options:
 ```bash
-cd backend
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -e ".[dev]"
+python3 openscan.py --port 8080    # Use a custom port
+python3 openscan.py --rebuild      # Rebuild frontend bundle
+python3 openscan.py --no-browser   # Start headless without opening browser
+```
+
+### Development Mode (Manual)
+```bash
+cd backend && python3 -m venv .venv && source .venv/bin/activate && pip install -e ".[dev]"
 uvicorn openscan.api.app:app --reload --port 8000
 ```
-
-### 2. Frontend (Node.js 22+)
 ```bash
-cd frontend
-npm install
-npm run dev
+cd frontend && npm install && npm run dev
 ```
 
-Open the local Vite dev URL (default `http://localhost:5173`), select **Virtual Ford F-150 (2015–2020) Simulator**, click **Connect & Scan**, and explore As-Built editing live.
-
-### 3. Run Tests
+### Run Tests
 ```bash
 cd backend
 pytest -v
