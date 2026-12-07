@@ -1,0 +1,226 @@
+export interface AdapterOption {
+  id: string;
+  adapter_type: "virtual" | "elm327" | "socketcan";
+  label: string;
+  description: string;
+  profile_id?: string | null;
+  port?: string | null;
+  channel?: string | null;
+}
+
+export interface ConnectionStatus {
+  connected: boolean;
+  adapter_type?: string | null;
+  adapter_name?: string | null;
+  firmware?: string | null;
+  current_bus: string;
+  write_enabled: boolean;
+  profile_id?: string | null;
+  vehicle_name?: string | null;
+  vin?: string | null;
+}
+
+export interface DiscoveredModule {
+  acronym: string;
+  name: string;
+  bus: "HS-CAN" | "MS-CAN";
+  tx_id: string;
+  rx_id: string;
+  part_number: string;
+  strategy: string;
+  block_count: number;
+  parameter_count: number;
+}
+
+export interface ScanResponse {
+  vin: string;
+  profile_id: string;
+  vehicle_name: string;
+  modules: DiscoveredModule[];
+}
+
+export interface ParameterOption {
+  label: string;
+  value: number;
+}
+
+export interface DecodedParameter {
+  id: string;
+  name: string;
+  category: string;
+  block: string;
+  byte_index: number;
+  mask: number;
+  mask_hex: string;
+  risk: "low" | "medium" | "caution";
+  description: string;
+  current_value: number;
+  current_label: string;
+  options: ParameterOption[];
+}
+
+export interface AsBuiltBlock {
+  block: string;
+  did: string;
+  data_length: number;
+  data_hex: string;
+  checksum: string;
+  groups: string[];
+  checksum_valid: boolean;
+  description: string;
+}
+
+export interface ModuleAsBuilt {
+  acronym: string;
+  name: string;
+  bus: "HS-CAN" | "MS-CAN";
+  tx_id: string;
+  part_number: string;
+  strategy: string;
+  blocks: AsBuiltBlock[];
+  parameters: DecodedParameter[];
+}
+
+export interface BlockDiff {
+  label: string;
+  current_hex: string;
+  target_hex: string;
+  current_checksum: string;
+  target_checksum: string;
+  changed_byte_indices: number[];
+}
+
+export interface AffectedParameterDiff {
+  id: string;
+  name: string;
+  block: string;
+  old_label: string;
+  new_label: string;
+  risk: string;
+}
+
+export interface AsBuiltPreviewResponse {
+  acronym: string;
+  has_changes: boolean;
+  block_diffs: BlockDiff[];
+  affected_parameters: AffectedParameterDiff[];
+}
+
+export interface BackupMetadata {
+  backup_id: string;
+  vin: string;
+  module_acronym: string;
+  timestamp: string;
+  filename: string;
+  reason: string;
+  block_count: number;
+}
+
+export interface AsBuiltWriteResponse {
+  acronym: string;
+  written_blocks: string[];
+  verified: boolean;
+  module_reset: boolean;
+  backup: BackupMetadata;
+  updated_module: ModuleAsBuilt;
+}
+
+export interface ParsedBlock {
+  label: string;
+  data_hex: string;
+  checksum: string;
+  expected_checksum: string;
+  checksum_valid: boolean;
+  groups: string[];
+}
+
+export interface ParseFileResponse {
+  file_format: string;
+  vin?: string | null;
+  blocks: ParsedBlock[];
+  diffs: BlockDiff[];
+}
+
+export interface BusFrameEvent {
+  timestamp: string;
+  direction: "TX" | "RX";
+  bus: "HS-CAN" | "MS-CAN";
+  can_id: string;
+  data_hex: string;
+  uds_summary: string;
+}
+
+// --- Phase 2 Types ---
+
+export interface DtcRecord {
+  module: string;
+  code: string;
+  ftb: string;
+  full_code: string;
+  raw_hex: string;
+  status_byte: number;
+  status_flags: string[];
+  severity: "active" | "pending" | "stored";
+  title: string;
+  system: string;
+  description: string;
+  ftb_description: string;
+  recommended_check: string;
+}
+
+export interface DtcScanResponse {
+  scanned_modules: string[];
+  total_count: number;
+  dtcs: DtcRecord[];
+}
+
+export interface DtcClearResponse {
+  cleared_modules: string[];
+  remaining_dtcs: DtcRecord[];
+}
+
+export interface PidDefinition {
+  id: string;
+  name: string;
+  module: string;
+  did: string;
+  unit: string;
+  min_value: number;
+  max_value: number;
+  color: string;
+  description: string;
+}
+
+export interface LiveDataPoint {
+  pid_id: string;
+  module: string;
+  value: number;
+  unit: string;
+  raw_hex: string;
+}
+
+export interface LiveDataSampleResponse {
+  timestamp: string;
+  epoch_ms: number;
+  points: LiveDataPoint[];
+}
+
+export interface ServiceProcedure {
+  id: string;
+  name: string;
+  module: string;
+  kind: "routine" | "reset";
+  risk: "low" | "medium" | "caution";
+  requires_write_mode: boolean;
+  description: string;
+}
+
+export interface ServiceProcedureRunResponse {
+  procedure_id: string;
+  name: string;
+  module: string;
+  status: "passed" | "completed_with_warnings";
+  detail: string;
+  raw_response_hex: string;
+}
+

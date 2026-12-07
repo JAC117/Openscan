@@ -1,0 +1,118 @@
+# Community Ford Mode 22 UDS Live Data PID Definitions
+pids:
+  - id: bcm_battery_voltage
+    name: Battery Voltage (VBAT)
+    module: BCM
+    did: 0x4028
+    unit: V
+    scale: 0.01
+    offset: 0.0
+    signed: false
+    min_value: 9.0
+    max_value: 16.0
+    color: "#38bdf8"
+    description: Live system charging voltage measured at the Body Control Module.
+
+  - id: bcm_ambient_temp
+    name: Exterior Ambient Temperature
+    module: BCM
+    did: 0x4005
+    unit: °C
+    scale: 0.5
+    offset: -40.0
+    signed: false
+    min_value: -20.0
+    max_value: 55.0
+    color: "#34d399"
+    description: Ambient air temperature from front grille sensor.
+
+  - id: bcm_battery_soc
+    name: Battery State of Charge (BMS)
+    module: BCM
+    did: 0x4029
+    unit: "%"
+    scale: 1.0
+    offset: 0.0
+    signed: false
+    min_value: 0.0
+    max_value: 100.0
+    color: "#a78bfa"
+    description: Estimated 12V battery state of charge tracked by the Battery Monitoring System.
+
+  - id: ipc_engine_rpm
+    name: Engine Speed (RPM)
+    module: IPC
+    did: 0xF40C
+    unit: RPM
+    scale: 0.25
+    offset: 0.0
+    signed: false
+    min_value: 0.0
+    max_value: 6000.0
+    color: "#f59e0b"
+    description: Live engine rotational speed broadcast on HS-CAN.
+
+  - id: ipc_vehicle_speed
+    name: Vehicle Speed
+    module: IPC
+    did: 0xF40D
+    unit: km/h
+    scale: 1.0
+    offset: 0.0
+    signed: false
+    min_value: 0.0
+    max_value: 200.0
+    color: "#22d3ee"
+    description: Wheel-speed derived vehicle velocity shown on cluster.
+
+  - id: ipc_coolant_temp
+    name: Engine Coolant Temperature
+    module: IPC
+    did: 0xF405
+    unit: °C
+    scale: 1.0
+    offset: -40.0
+    signed: false
+    min_value: 20.0
+    max_value: 120.0
+    color: "#fb7185"
+    description: Engine coolant temperature sensor reading.
+
+  - id: ipc_trans_temp
+    name: Transmission Fluid Temperature
+    module: IPC
+    did: 0x1E1C
+    unit: °C
+    scale: 0.5
+    offset: -40.0
+    signed: false
+    min_value: 20.0
+    max_value: 120.0
+    color: "#f97316"
+    description: Automatic transmission sump fluid temperature.
+
+  - id: apim_display_temp
+    name: SYNC 3 APIM Internal Temp
+    module: APIM
+    did: 0xDE80
+    unit: °C
+    scale: 1.0
+    offset: -40.0
+    signed: false
+    min_value: 15.0
+    max_value: 85.0
+    color: "#c084fc"
+    description: Internal processor temperature of the SYNC 3 APIM module.
+
+  - id: acm_amp_voltage
+    name: Audio Module Supply Voltage
+    module: ACM
+    did: 0xD111
+    unit: V
+    scale: 0.01
+    offset: 0.0
+    signed: false
+    min_value: 9.0
+    max_value: 16.0
+    color: "#4ade80"
+    description: Supply voltage measured at the MS-CAN Audio Control Module.

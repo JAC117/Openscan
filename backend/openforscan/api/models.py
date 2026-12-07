@@ -1,0 +1,258 @@
+"""Pydantic v2 API schemas for OpenFORScan REST and WebSocket endpoints."""
+
+from __future__ import annotations
+
+from pydantic import BaseModel, Field
+
+
+class AdapterOption(BaseModel):
+    id: str
+    adapter_type: str  # "virtual", "elm327", "socketcan"
+    label: str
+    description: str
+    profile_id: str | None = None
+    port: str | None = None
+    channel: str | None = None
+
+
+class ConnectRequest(BaseModel):
+    adapter_type: str = Field(..., pattern="^(virtual|elm327|socketcan)$")
+    profile_id: str = "ford_f150_2015_2020"
+    port: str | None = None
+    baudrate: int = 115200
+    channel: str | None = None
+
+
+class SafetyModeRequest(BaseModel):
+    write_enabled: bool
+
+
+class ConnectionStatus(BaseModel):
+    connected: bool
+    adapter_type: str | None = None
+    adapter_name: str | None = None
+    firmware: str | None = None
+    current_bus: str = "HS-CAN"
+    write_enabled: bool = False
+    profile_id: str | None = None
+    vehicle_name: str | None = None
+    vin: str | None = None
+
+
+class DiscoveredModule(BaseModel):
+    acronym: str
+    name: str
+    bus: str
+    tx_id: str
+    rx_id: str
+    part_number: str
+    strategy: str
+    block_count: int
+    parameter_count: int
+
+
+class ScanResponse(BaseModel):
+    vin: str
+    profile_id: str
+    vehicle_name: str
+    modules: list[DiscoveredModule]
+
+
+class ParameterOptionOut(BaseModel):
+    label: str
+    value: int
+
+
+class DecodedParameter(BaseModel):
+    id: str
+    name: str
+    category: str
+    block: str
+    byte_index: int
+    mask: int
+    mask_hex: str
+    risk: str
+    description: str
+    current_value: int
+    current_label: str
+    options: list[ParameterOptionOut]
+
+
+class AsBuiltBlockOut(BaseModel):
+    block: str
+    did: str
+    data_length: int
+    data_hex: str  # data bytes without checksum, uppercase hex
+    checksum: str  # 2-char hex checksum
+    groups: list[str]  # FORScan 4-char groups including checksum
+    checksum_valid: bool
+    description: str
+
+
+class ModuleAsBuiltResponse(BaseModel):
+    acronym: str
+    name: str
+    bus: str
+    tx_id: str
+    part_number: str
+    strategy: str
+    blocks: list[AsBuiltBlockOut]
+    parameters: list[DecodedParameter]
+
+
+class AsBuiltEditRequest(BaseModel):
+    """Proposed As-Built block data (mapping block label -> data hex WITHOUT checksum)."""
+
+    blocks: dict[str, str]
+    reset_module: bool = True
+
+
+class AffectedParameterDiff(BaseModel):
+    id: str
+    name: str
+    block: str
+    old_label: str
+    new_label: str
+    risk: str
+
+
+class BlockDiffOut(BaseModel):
+    label: str
+    current_hex: str
+    target_hex: str
+    current_checksum: str
+    target_checksum: str
+    changed_byte_indices: list[int]
+
+
+class AsBuiltPreviewResponse(BaseModel):
+    acronym: str
+    has_changes: bool
+    block_diffs: list[BlockDiffOut]
+    affected_parameters: list[AffectedParameterDiff]
+
+
+class BackupMetadataOut(BaseModel):
+    backup_id: str
+    vin: str
+    module_acronym: str
+    timestamp: str
+    filename: str
+    reason: str
+    block_count: int
+
+
+class AsBuiltWriteResponse(BaseModel):
+    acronym: str
+    written_blocks: list[str]
+    verified: bool
+    module_reset: bool
+    backup: BackupMetadataOut
+    updated_module: ModuleAsBuiltResponse
+
+
+class ParseFileRequest(BaseModel):
+    filename: str
+    content: str
+    compare_module: str | None = None
+
+
+class ParsedBlockOut(BaseModel):
+    label: str
+    data_hex: str
+    checksum: str
+    expected_checksum: str
+    checksum_valid: bool
+    groups: list[str]
+
+
+class ParseFileResponse(BaseModel):
+    file_format: str
+    vin: str | None
+    blocks: list[ParsedBlockOut]
+    diffs: list[BlockDiffOut] = []
+
+
+class ExportAbtResponse(BaseModel):
+    filename: str
+    content: str
+
+
+# --- Phase 2: DTCs, Mode 22 Live Data & Service Procedures ---
+
+
+class DtcRecordOut(BaseModel):
+    module: str
+    code: str
+    ftb: str
+    full_code: str
+    raw_hex: str
+    status_byte: int
+    status_flags: list[str]
+    severity: str
+    title: str
+    system: str
+    description: str
+    ftb_description: str
+    recommended_check: str
+
+
+class DtcScanResponse(BaseModel):
+    scanned_modules: list[str]
+    total_count: int
+    dtcs: list[DtcRecordOut]
+
+
+class DtcClearResponse(BaseModel):
+    cleared_modules: list[str]
+    remaining_dtcs: list[DtcRecordOut]
+
+
+class PidDefinitionOut(BaseModel):
+    id: str
+    name: str
+    module: str
+    did: str
+    unit: str
+    min_value: float
+    max_value: float
+    color: str
+    description: str
+
+
+class LiveDataSampleRequest(BaseModel):
+    pid_ids: list[str]
+
+
+class LiveDataPointOut(BaseModel):
+    pid_id: str
+    module: str
+    value: float
+    unit: str
+    raw_hex: str
+
+
+class LiveDataSampleResponse(BaseModel):
+    timestamp: str
+    epoch_ms: int
+    points: list[LiveDataPointOut]
+
+
+class ServiceProcedureOut(BaseModel):
+    id: str
+    name: str
+    module: str
+    kind: str
+    risk: str
+    requires_write_mode: bool
+    description: str
+
+
+class ServiceProcedureRunResponse(BaseModel):
+    procedure_id: str
+    name: str
+    module: str
+    status: str  # "passed", "completed_with_warnings"
+    detail: str
+    raw_response_hex: str
+

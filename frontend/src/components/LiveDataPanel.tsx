@@ -1,0 +1,297 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Activity, Download, Pause, Play, Trash2 } from "lucide-react";
+import { api } from "../api/client";
+import type { PidDefinition } from "../types/openforscan";
+
+interface LiveDataPanelProps {
+  vin: string | null;
+  onNotify: (kind: "info" | "success" | "error", text: string) => void;
+}
+
+interface SampleRow {
+  timestamp: string;
+  epoch_ms: number;
+  values: Record<string, number>;
+}
+
+const MAX_SAMPLES = 60;
+
+export function LiveDataPanel({ vin, onNotify }: LiveDataPanelProps) {
+  const [pids, setPids] = useState<PidDefinition[]>([]);
+  const [selectedIds, setSelectedIds] = useState<string[]>([
+    "bcm_battery_voltage",
+    "ipc_engine_rpm",
+    "ipc_coolant_temp",
+    "ipc_vehicle_speed",
+  ]);
+  const [streaming, setStreaming] = useState(true);
+  const [samples, setSamples] = useState<SampleRow[]>([]);
+  const timerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    api
+      .listLivePids()
+      .then((list) => {
+        setPids(list);
+        const avail = new Set(list.map((p) => p.id));
+        setSelectedIds((prev) => {
+          const valid = prev.filter((id) => avail.has(id));
+          return valid.length > 0 ? valid : list.slice(0, 3).map((p) => p.id);
+        });
+      })
+      .catch((err) =>
+        onNotify("error", err instanceof Error ? err.message : "Failed to load PIDs")
+      );
+  }, [onNotify]);
+
+  useEffect(() => {
+    if (!streaming || selectedIds.length === 0) return;
+    let cancelled = false;
+
+    const poll = async () => {
+      try {
+        const res = await api.sampleLiveData(selectedIds);
+        if (cancelled) return;
+        const map: Record<string, number> = {};
+        for (const pt of res.points) {
+          map[pt.pid_id] = pt.value;
+        }
+        setSamples((prev) => [
+          ...prev.slice(-(MAX_SAMPLES - 1)),
+          { timestamp: res.timestamp, epoch_ms: res.epoch_ms, values: map },
+        ]);
+      } catch {
+        // stop polling cleanly on disconnect
+      }
+    };
+
+    void poll();
+    timerRef.current = window.setInterval(() => void poll(), 600);
+    return () => {
+      cancelled = true;
+      if (timerRef.current !== null) window.clearInterval(timerRef.current);
+    };
+  }, [streaming, selectedIds]);
+
+  const togglePid = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
+  const selectedPids = useMemo(
+    () => pids.filter((p) => selectedIds.includes(p.id)),
+    [pids, selectedIds]
+  );
+
+  const exportCsv = () => {
+    if (samples.length === 0 || selectedPids.length === 0) return;
+    const header = ["timestamp", ...selectedPids.map((p) => `${p.name} (${p.unit})`)];
+    const rows = samples.map((s) => [
+      s.timestamp,
+      ...selectedPids.map((p) => (s.values[p.id] !== undefined ? String(s.values[p.id]) : "")),
+    ]);
+    const csv = [header.join(","), ...rows.map((r) => r.join(","))].join("\n") + "\n";
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `openforscan_livedata_${vin ?? "vehicle"}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    onNotify("success", `Exported ${samples.length} telemetry samples to CSV.`);
+  };
+
+  const latest = samples[samples.length - 1];
+
+  return (
+    <div className="space-y-4">
+      {/* Controls */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/60 px-4 py-3">
+        <div className="flex items-center gap-2">
+          <Activity className={`h-4 w-4 ${streaming ? "text-emerald-400 animate-pulse" : "text-slate-500"}`} />
+          <div>
+            <h2 className="text-sm font-semibold text-slate-100">
+              Mode 22 Live Data &amp; Oscilloscope (UDS 0x22)
+            </h2>
+            <p className="text-xs text-slate-400">
+              Polling {selectedPids.length} PID(s) • {samples.length} samples buffered
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => setStreaming((s) => !s)}
+            className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold cursor-pointer ${
+              streaming
+                ? "bg-amber-500/20 text-amber-300 border border-amber-500/40"
+                : "bg-emerald-600 text-white hover:bg-emerald-500"
+            }`}
+          >
+            {streaming ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+            {streaming ? "Pause Stream" : "Start Stream"}
+          </button>
+          <button
+            onClick={() => setSamples([])}
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 text-xs text-slate-300 hover:bg-slate-700 cursor-pointer"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            Clear
+          </button>
+          <button
+            onClick={exportCsv}
+            disabled={samples.length === 0}
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/15 px-3 text-xs font-medium text-sky-200 hover:bg-sky-500/25 disabled:opacity-40 cursor-pointer"
+          >
+            <Download className="h-3.5 w-3.5" />
+            Export CSV
+          </button>
+        </div>
+      </div>
+
+      {/* Live Numeric KPI Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        {selectedPids.map((pid) => {
+          const val = latest?.values[pid.id];
+          const series = samples
+            .map((s) => s.values[pid.id])
+            .filter((v): v is number => v !== undefined);
+          const minVal = series.length ? Math.min(...series) : undefined;
+          const maxVal = series.length ? Math.max(...series) : undefined;
+
+          return (
+            <div
+              key={pid.id}
+              className="rounded-xl border border-slate-800 bg-slate-900/70 p-3.5"
+            >
+              <div className="flex items-center justify-between text-[11px] text-slate-400">
+                <span className="truncate font-medium">{pid.name}</span>
+                <span className="font-mono text-slate-500">
+                  {pid.module} {pid.did}
+                </span>
+              </div>
+              <div className="mt-1.5 flex items-baseline gap-1.5">
+                <span
+                  className="font-mono text-2xl font-bold"
+                  style={{ color: pid.color }}
+                >
+                  {val !== undefined ? val.toFixed(pid.unit === "V" ? 2 : 1) : "--"}
+                </span>
+                <span className="text-xs text-slate-400">{pid.unit}</span>
+              </div>
+              <div className="mt-1 flex items-center justify-between font-mono text-[10px] text-slate-500">
+                <span>Min: {minVal !== undefined ? minVal.toFixed(1) : "--"}</span>
+                <span>Max: {maxVal !== undefined ? maxVal.toFixed(1) : "--"}</span>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Multi-Channel Normalized SVG Oscilloscope */}
+      <div className="rounded-xl border border-slate-800 bg-slate-950 p-4">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="font-semibold text-slate-300">
+            Real-Time Multi-Channel Oscilloscope (Normalized 0–100% Scale)
+          </span>
+          <div className="flex flex-wrap items-center gap-3">
+            {selectedPids.map((pid) => (
+              <span key={pid.id} className="inline-flex items-center gap-1.5 text-[11px] text-slate-300">
+                <span
+                  className="h-2 w-2 rounded-full"
+                  style={{ backgroundColor: pid.color }}
+                />
+                {pid.name}
+              </span>
+            ))}
+          </div>
+        </div>
+
+        <svg viewBox="0 0 800 220" className="w-full h-52 overflow-visible">
+          {/* Horizontal grid lines */}
+          {[0, 25, 50, 75, 100].map((pct) => {
+            const y = 200 - (pct / 100) * 180;
+            return (
+              <g key={pct}>
+                <line
+                  x1={0}
+                  y1={y}
+                  x2={800}
+                  y2={y}
+                  stroke="#1e293b"
+                  strokeDasharray="4 4"
+                />
+                <text x={4} y={y - 3} fill="#475569" fontSize="10" fontFamily="monospace">
+                  {pct}%
+                </text>
+              </g>
+            );
+          })}
+
+          {/* Channel waveforms */}
+          {selectedPids.map((pid) => {
+            if (samples.length < 2) return null;
+            const span = Math.max(0.001, pid.max_value - pid.min_value);
+            const points = samples
+              .map((s, idx) => {
+                const v = s.values[pid.id];
+                if (v === undefined) return null;
+                const norm = Math.max(0, Math.min(1, (v - pid.min_value) / span));
+                const x = (idx / Math.max(1, MAX_SAMPLES - 1)) * 800;
+                const y = 200 - norm * 180;
+                return `${x.toFixed(1)},${y.toFixed(1)}`;
+              })
+              .filter(Boolean)
+              .join(" ");
+
+            return (
+              <polyline
+                key={pid.id}
+                fill="none"
+                stroke={pid.color}
+                strokeWidth="2.2"
+                strokeLinejoin="round"
+                points={points}
+              />
+            );
+          })}
+        </svg>
+      </div>
+
+      {/* PID Picker */}
+      <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-4">
+        <h3 className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
+          Available Mode 22 PIDs ({pids.length})
+        </h3>
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
+          {pids.map((pid) => {
+            const active = selectedIds.includes(pid.id);
+            return (
+              <button
+                key={pid.id}
+                onClick={() => togglePid(pid.id)}
+                className={`flex items-center justify-between rounded-lg border px-3 py-2 text-left text-xs transition cursor-pointer ${
+                  active
+                    ? "border-sky-500/50 bg-sky-500/10 text-slate-100"
+                    : "border-slate-800 bg-slate-950/60 text-slate-400 hover:border-slate-700"
+                }`}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className="h-2.5 w-2.5 rounded-full shrink-0"
+                    style={{ backgroundColor: active ? pid.color : "#334155" }}
+                  />
+                  <span className="truncate font-medium">{pid.name}</span>
+                </div>
+                <span className="font-mono text-[10px] text-slate-500 ml-2 shrink-0">
+                  {pid.module} • {pid.unit}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}

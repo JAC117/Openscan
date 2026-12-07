@@ -1,0 +1,49 @@
+# Community Ford / Lincoln / Mazda DTC Dictionary (ISO 14229 3-byte DTC + FTB)
+dtcs:
+  B10F1:
+    title: Key In Switch
+    system: Body / Ignition
+    description: Ignition key-in detection switch circuit fault detected by BCM.
+    recommended_check: Inspect ignition cylinder key-in switch wiring and connector C2280C.
+  B1D00:
+    title: Left Low Beam Circuit
+    system: Exterior Lighting
+    description: BCM detected an open or short circuit on the left low-beam headlamp output.
+    recommended_check: Check left headlamp bulb/ballast, fuse, or LED conversion As-Built setting (726-26-02).
+  U0140:
+    title: Lost Communication With Body Control Module (BCM)
+    system: Network / CAN
+    description: Module stopped receiving expected HS-CAN heartbeat frames from BCM (0x726).
+    recommended_check: Check HS-CAN bus termination (60 ohms) and BCM power/ground after module reset.
+  U0253:
+    title: Lost Communication With Accessory Protocol Interface Module (APIM)
+    system: Network / Infotainment
+    description: Intermittent loss of HS-CAN communication with SYNC 3 APIM (0x7D0).
+    recommended_check: Perform APIM reset and verify HS-CAN wiring behind center console.
+  B11E5:
+    title: Driver Power-Fold Mirror Motor Circuit
+    system: Doors & Mirrors
+    description: Driver Door Module (DDM) detected excessive current or open circuit on mirror fold actuator.
+    recommended_check: Verify mirror fold motor movement and check MS-CAN DDM connector.
+  B1A01:
+    title: Speaker #1 (Front Left) Open or Short
+    system: Audio
+    description: Audio Control Module (ACM) detected speaker impedance out of range on front-left channel.
+    recommended_check: Inspect speaker wiring or verify ACM EQ/line-level As-Built setting (727-01-01).
+  P0420:
+    title: Catalyst System Efficiency Below Threshold (Bank 1)
+    system: Powertrain / Emissions
+    description: Downstream oxygen sensor indicates catalytic converter efficiency below threshold.
+    recommended_check: Inspect exhaust leaks, O2 sensor waveforms, and Bank 1 catalyst.
+
+ftb_codes:
+  "00": No Sub-Type Information
+  "01": General Electrical Failure
+  "11": Circuit Short To Ground
+  "12": Circuit Short To Battery
+  "13": Circuit Open
+  "14": Circuit Short To Ground Or Open
+  "15": Circuit Short To Battery Or Open
+  "2F": Signal Erratic
+  "49": Internal Electronic Failure
+  "87": Missing Message

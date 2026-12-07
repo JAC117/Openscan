@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "openforscan"
+version = "0.1.0"
+description = "Open-source Ford, Lincoln, and Mazda automotive diagnostics and As-Built configuration engine."
+requires-python = ">=3.12"
+license = { text = "MIT" }
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.30.0",
+    "pydantic>=2.8.0",
+    "pyyaml>=6.0.1",
+    "jsonschema>=4.23.0",
+    "pyserial>=3.5",
+    "websockets>=13.0",
+]
+
+[project.optional-dependencies]
+socketcan = ["python-can>=4.4.0"]
+dev = [
+    "pytest>=8.3.0",
+    "httpx>=0.27.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["openforscan*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

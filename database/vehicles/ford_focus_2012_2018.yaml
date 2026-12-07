@@ -1,0 +1,113 @@
+vehicle:
+  id: ford_focus_2012_2018
+  make: Ford
+  model: Focus (Mk3 / Mk3.5)
+  years: [2012, 2013, 2014, 2015, 2016, 2017, 2018]
+  platform: C346
+  sample_vin: 1FADP3F23JL234567
+  description: 3rd Generation Ford Focus (C346) starter As-Built configuration database.
+
+modules:
+  - acronym: BCM
+    name: Body Control Module
+    bus: HS-CAN
+    tx_id: 0x726
+    rx_id: 0x72E
+    part_number: F1FT-14A073-DF
+    strategy: F1FT-14C184-AD
+    asbuilt_blocks:
+      - block: "726-01-01"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "0102 0100 00"
+        description: Central Locking & Auto-Lock Speed Threshold
+      - block: "726-02-01"
+        did: 0xDE01
+        data_length: 5
+        default_hex: "0001 0100 00"
+        description: Exterior Lighting & Cornering Fog Lamps
+    parameters:
+      - id: focus_autolock
+        name: Auto-Lock Doors Above 20 km/h
+        category: Security & Locks
+        block: "726-01-01"
+        byte_index: 0
+        mask: 0x01
+        risk: low
+        description: Automatically locks all doors once vehicle speed exceeds 20 km/h (12 mph).
+        options:
+          - label: Enabled (Factory)
+            value: 0x01
+          - label: Disabled
+            value: 0x00
+      - id: focus_cornering_fogs
+        name: Static Cornering Fog Lamps
+        category: Exterior Lighting
+        block: "726-02-01"
+        byte_index: 1
+        mask: 0x0F
+        risk: low
+        description: Illuminates the inside fog light when turning at low speeds.
+        options:
+          - label: Disabled (Factory)
+            value: 0x01
+          - label: Enabled
+            value: 0x02
+
+  - acronym: IPC
+    name: Instrument Panel Cluster
+    bus: HS-CAN
+    tx_id: 0x720
+    rx_id: 0x728
+    part_number: F1ET-10849-BJC
+    strategy: F1ET-14C026-AC
+    asbuilt_blocks:
+      - block: "720-01-01"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "1401 0000 00"
+        description: Trip Computer & Digital Speedometer
+    parameters:
+      - id: focus_digital_speedo
+        name: Digital Speedometer Display
+        category: Instrument Cluster
+        block: "720-01-01"
+        byte_index: 1
+        mask: 0x0F
+        risk: low
+        description: Enables the large digital speedometer screen inside the cluster menu.
+        options:
+          - label: Disabled (Factory)
+            value: 0x01
+          - label: Enabled
+            value: 0x03
+
+  - acronym: ACM
+    name: Audio Control Module
+    bus: MS-CAN
+    tx_id: 0x727
+    rx_id: 0x72F
+    part_number: F1BT-18C815-LP
+    strategy: F1BT-14C044-AE
+    asbuilt_blocks:
+      - block: "727-01-01"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "1000 0800 00"
+        description: Speaker EQ & Auxiliary Input Configuration
+    parameters:
+      - id: focus_acm_eq
+        name: Audio Equalizer Preset
+        category: Audio
+        block: "727-01-01"
+        byte_index: 2
+        mask: 0x0F
+        risk: low
+        description: Selects factory cabin EQ curve or flat output for upgraded speakers.
+        options:
+          - label: Standard 6-Speaker EQ (Factory)
+            value: 0x08
+          - label: Sony 10-Speaker EQ
+            value: 0x04
+          - label: Flat Unprocessed EQ
+            value: 0x00

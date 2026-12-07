@@ -1,0 +1,579 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Activity,
+  AlertTriangle,
+  CheckCircle2,
+  Code2,
+  FileCode2,
+  RotateCcw,
+  Save,
+  Sliders,
+  Sparkles,
+  Wrench,
+} from "lucide-react";
+import { api } from "./api/client";
+import { AsBuiltHexEditor } from "./components/AsBuiltHexEditor";
+import { BackupCompareModal } from "./components/BackupCompareModal";
+import { BusMonitor } from "./components/BusMonitor";
+import { ConnectionBar } from "./components/ConnectionBar";
+import { DtcPanel } from "./components/DtcPanel";
+import { LiveDataPanel } from "./components/LiveDataPanel";
+import { ModuleSidebar } from "./components/ModuleSidebar";
+import { PlainEnglishEditor } from "./components/PlainEnglishEditor";
+import { ServiceProceduresPanel } from "./components/ServiceProceduresPanel";
+import { WriteConfirmModal } from "./components/WriteConfirmModal";
+import type {
+  AdapterOption,
+  AsBuiltPreviewResponse,
+  BusFrameEvent,
+  ConnectionStatus,
+  DiscoveredModule,
+  ModuleAsBuilt,
+} from "./types/openforscan";
+
+type EditorTab = "plain" | "hex";
+type WorkspaceMode = "asbuilt" | "dtcs" | "livedata" | "procedures";
+
+export function App() {
+  const [adapters, setAdapters] = useState<AdapterOption[]>([]);
+  const [selectedAdapterId, setSelectedAdapterId] = useState<string>("");
+  const [connection, setConnection] = useState<ConnectionStatus>({
+    connected: false,
+    current_bus: "HS-CAN",
+    write_enabled: false,
+  });
+  const [modules, setModules] = useState<DiscoveredModule[]>([]);
+  const [selectedAcronym, setSelectedAcronym] = useState<string | null>(null);
+  const [activeModule, setActiveModule] = useState<ModuleAsBuilt | null>(null);
+  const [stagedByModule, setStagedByModule] = useState<Record<string, Record<string, string>>>({});
+  const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>("asbuilt");
+  const [activeTab, setActiveTab] = useState<EditorTab>("plain");
+
+  const [busy, setBusy] = useState(false);
+  const [toast, setToast] = useState<{ kind: "info" | "success" | "error"; text: string } | null>(
+    null
+  );
+  const [previewModal, setPreviewModal] = useState<AsBuiltPreviewResponse | null>(null);
+  const [showBackupModal, setShowBackupModal] = useState(false);
+
+  // WebSocket live bus monitor state
+  const [frames, setFrames] = useState<BusFrameEvent[]>([]);
+  const [wsConnected, setWsConnected] = useState(false);
+
+  const showToast = useCallback((kind: "info" | "success" | "error", text: string) => {
+    setToast({ kind, text });
+  }, []);
+
+  useEffect(() => {
+    api
+      .listAdapters()
+      .then((list) => {
+        setAdapters(list);
+        if (list.length > 0) setSelectedAdapterId(list[0].id);
+      })
+      .catch((err) => showToast("error", err instanceof Error ? err.message : "Failed to load adapters"));
+
+    api
+      .getConnection()
+      .then(setConnection)
+      .catch(() => {});
+  }, []);
+
+  // Live WebSocket connection to /ws/bus-monitor
+  useEffect(() => {
+    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const wsUrl = `${protocol}//${window.location.host}/ws/bus-monitor`;
+    let socket: WebSocket | null = null;
+    let closed = false;
+
+    const connectWs = () => {
+      socket = new WebSocket(wsUrl);
+      socket.onopen = () => setWsConnected(true);
+      socket.onclose = () => {
+        setWsConnected(false);
+        if (!closed) {
+          setTimeout(connectWs, 2000);
+        }
+      };
+      socket.onmessage = (event) => {
+        try {
+          const frame = JSON.parse(event.data as string) as BusFrameEvent;
+          setFrames((prev) => [...prev.slice(-249), frame]);
+        } catch {
+          // ignore malformed event
+        }
+      };
+    };
+
+    connectWs();
+    return () => {
+      closed = true;
+      socket?.close();
+    };
+  }, []);
+
+  const loadModule = async (acronym: string) => {
+    try {
+      setBusy(true);
+      setSelectedAcronym(acronym);
+      const data = await api.readModuleAsBuilt(acronym);
+      setActiveModule(data);
+      const liveMap: Record<string, string> = {};
+      for (const blk of data.blocks) {
+        liveMap[blk.block] = blk.data_hex;
+      }
+      setStagedByModule((prev) => ({
+        ...prev,
+        [acronym]: prev[acronym] ?? liveMap,
+      }));
+      const status = await api.getConnection();
+      setConnection(status);
+    } catch (err) {
+      showToast("error", err instanceof Error ? err.message : "Failed to read module As-Built");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleConnectAndScan = async () => {
+    const chosen = adapters.find((a) => a.id === selectedAdapterId);
+    if (!chosen) return;
+    try {
+      setBusy(true);
+      setToast(null);
+      await api.connect({
+        adapter_type: chosen.adapter_type,
+        profile_id: chosen.profile_id ?? "ford_f150_2015_2020",
+        port: chosen.port,
+        channel: chosen.channel,
+      });
+      const scan = await api.scanVehicle();
+      setModules(scan.modules);
+      setStagedByModule({});
+      const status = await api.getConnection();
+      setConnection(status);
+      showToast(
+        "success",
+        `Connected to ${scan.vehicle_name} (VIN ${scan.vin}) — discovered ${scan.modules.length} modules across HS-CAN & MS-CAN.`
+      );
+      if (scan.modules.length > 0) {
+        await loadModule(scan.modules[0].acronym);
+      }
+    } catch (err) {
+      showToast("error", err instanceof Error ? err.message : "Connection failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRescan = async () => {
+    try {
+      setBusy(true);
+      const scan = await api.scanVehicle();
+      setModules(scan.modules);
+      const status = await api.getConnection();
+      setConnection(status);
+      showToast("info", `Rescan complete: ${scan.modules.length} modules online.`);
+    } catch (err) {
+      showToast("error", err instanceof Error ? err.message : "Rescan failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDisconnect = async () => {
+    try {
+      setBusy(true);
+      const status = await api.disconnect();
+      setConnection(status);
+      setModules([]);
+      setSelectedAcronym(null);
+      setActiveModule(null);
+      setStagedByModule({});
+      showToast("info", "Disconnected from adapter.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleToggleWriteMode = async (enabled: boolean) => {
+    try {
+      const status = await api.setSafetyMode(enabled);
+      setConnection(status);
+      showToast(
+        enabled ? "info" : "success",
+        enabled
+          ? "Write Mode unlocked. Automatic pre-write .abt backups remain enforced."
+          : "Read-Only Safe Mode enabled. ECU writes are blocked."
+      );
+    } catch (err) {
+      showToast("error", err instanceof Error ? err.message : "Could not change safety mode");
+    }
+  };
+
+  const liveBlocks = useMemo(() => {
+    const map: Record<string, string> = {};
+    if (activeModule) {
+      for (const b of activeModule.blocks) map[b.block] = b.data_hex;
+    }
+    return map;
+  }, [activeModule]);
+
+  const stagedBlocks = useMemo(() => {
+    if (!activeModule) return {};
+    return stagedByModule[activeModule.acronym] ?? liveBlocks;
+  }, [activeModule, stagedByModule, liveBlocks]);
+
+  const activeDiffCount = useMemo(() => {
+    return Object.keys(liveBlocks).filter((k) => stagedBlocks[k] && stagedBlocks[k] !== liveBlocks[k])
+      .length;
+  }, [liveBlocks, stagedBlocks]);
+
+  const dirtyModules = useMemo(() => {
+    const set = new Set<string>();
+    if (activeModule && activeDiffCount > 0) {
+      set.add(activeModule.acronym);
+    }
+    return set;
+  }, [activeModule, activeDiffCount]);
+
+  const handleUpdateBlock = (blockLabel: string, newDataHex: string) => {
+    if (!activeModule) return;
+    setStagedByModule((prev) => ({
+      ...prev,
+      [activeModule.acronym]: {
+        ...(prev[activeModule.acronym] ?? liveBlocks),
+        [blockLabel]: newDataHex,
+      },
+    }));
+  };
+
+  const handleRevertBlock = (blockLabel: string) => {
+    if (!activeModule) return;
+    handleUpdateBlock(blockLabel, liveBlocks[blockLabel]);
+  };
+
+  const handleRevertAll = () => {
+    if (!activeModule) return;
+    setStagedByModule((prev) => ({
+      ...prev,
+      [activeModule.acronym]: { ...liveBlocks },
+    }));
+  };
+
+  const handleOpenWritePreview = async () => {
+    if (!activeModule) return;
+    try {
+      setBusy(true);
+      const preview = await api.previewAsBuilt(activeModule.acronym, stagedBlocks);
+      if (!preview.has_changes) {
+        showToast("info", "No As-Built changes staged to write.");
+        return;
+      }
+      setPreviewModal(preview);
+    } catch (err) {
+      showToast("error", err instanceof Error ? err.message : "Preview failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleConfirmWrite = async (resetModule: boolean) => {
+    if (!activeModule) return;
+    try {
+      setBusy(true);
+      const result = await api.writeAsBuilt(activeModule.acronym, stagedBlocks, resetModule);
+      setActiveModule(result.updated_module);
+      const freshLive: Record<string, string> = {};
+      for (const blk of result.updated_module.blocks) {
+        freshLive[blk.block] = blk.data_hex;
+      }
+      setStagedByModule((prev) => ({ ...prev, [activeModule.acronym]: freshLive }));
+      setPreviewModal(null);
+      showToast(
+        "success",
+        `Wrote ${result.written_blocks.length} block(s) to ${result.acronym} (verified=${result.verified}, backup=${result.backup.filename}).`
+      );
+    } catch (err) {
+      showToast("error", err instanceof Error ? err.message : "ECU write failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleApplyImportedBlocks = (imported: Record<string, string>) => {
+    if (!activeModule) return;
+    const merged: Record<string, string> = { ...stagedBlocks };
+    let applied = 0;
+    for (const blk of activeModule.blocks) {
+      if (imported[blk.block] && imported[blk.block].length === blk.data_length * 2) {
+        merged[blk.block] = imported[blk.block];
+        applied += 1;
+      }
+    }
+    setStagedByModule((prev) => ({ ...prev, [activeModule.acronym]: merged }));
+    showToast("info", `Staged ${applied} matching block(s) into ${activeModule.acronym}. Review and write when ready.`);
+  };
+
+  return (
+    <div className="flex h-screen flex-col bg-slate-950 text-slate-100 overflow-hidden">
+      <ConnectionBar
+        adapters={adapters}
+        selectedAdapterId={selectedAdapterId}
+        onSelectAdapter={setSelectedAdapterId}
+        connection={connection}
+        busy={busy}
+        onConnectAndScan={() => void handleConnectAndScan()}
+        onDisconnect={() => void handleDisconnect()}
+        onRescan={() => void handleRescan()}
+        onToggleWriteMode={(enabled) => void handleToggleWriteMode(enabled)}
+      />
+
+      {/* Toast Notification Banner */}
+      {toast && (
+        <div
+          className={`flex items-center justify-between px-4 py-2 text-xs border-b ${
+            toast.kind === "error"
+              ? "bg-rose-500/15 border-rose-500/30 text-rose-200"
+              : toast.kind === "success"
+                ? "bg-emerald-500/15 border-emerald-500/30 text-emerald-200"
+                : "bg-sky-500/15 border-sky-500/30 text-sky-200"
+          }`}
+        >
+          <span>{toast.text}</span>
+          <button
+            onClick={() => setToast(null)}
+            className="text-current opacity-70 hover:opacity-100 cursor-pointer ml-4"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {/* Main Split Workspace */}
+      <div className="flex flex-1 min-h-0 overflow-hidden">
+        <ModuleSidebar
+          modules={modules}
+          selectedAcronym={selectedAcronym}
+          dirtyModules={dirtyModules}
+          onSelectModule={(acronym) => void loadModule(acronym)}
+        />
+
+        <main className="flex-1 flex flex-col min-w-0 overflow-hidden">
+          {!connection.connected ? (
+            <div className="flex flex-1 flex-col items-center justify-center p-8 text-center">
+              <div className="max-w-md space-y-4">
+                <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-sky-500/10 border border-sky-500/25 text-sky-400">
+                  <Sparkles className="h-7 w-7" />
+                </div>
+                <h2 className="text-lg font-semibold text-slate-100">
+                  Ready for Vehicle Diagnostics &amp; As-Built Editing
+                </h2>
+                <p className="text-xs leading-relaxed text-slate-400">
+                  Select the built-in <strong>Virtual Ford F-150 / Focus / Mustang Simulator</strong>{" "}
+                  (or a connected ELM327 / STN / SocketCAN adapter) in the top bar and click{" "}
+                  <strong>Connect &amp; Scan</strong> to discover HS-CAN &amp; MS-CAN modules.
+                </p>
+              </div>
+            </div>
+          ) : (
+            <>
+              {/* Top-Level Workspace Mode Navigation */}
+              <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-800 bg-slate-900/70 px-5 py-2">
+                {(
+                  [
+                    { id: "asbuilt", label: "As-Built Config", icon: Sliders },
+                    { id: "dtcs", label: "DTC Diagnostics", icon: AlertTriangle },
+                    { id: "livedata", label: "Live Data & Oscilloscope", icon: Activity },
+                    { id: "procedures", label: "Service Procedures", icon: Wrench },
+                  ] as const
+                ).map(({ id, label, icon: Icon }) => (
+                  <button
+                    key={id}
+                    onClick={() => setWorkspaceMode(id)}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                      workspaceMode === id
+                        ? "bg-sky-600 text-white shadow-xs"
+                        : "text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              {workspaceMode === "asbuilt" && activeModule && (
+                <>
+                  {/* Module Header & Toolbar */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-slate-900/40 px-5 py-3">
+                    <div>
+                      <div className="flex items-center gap-2.5">
+                        <h2 className="text-base font-bold text-slate-100 font-mono">
+                          {activeModule.acronym}
+                        </h2>
+                        <span className="text-sm text-slate-300">{activeModule.name}</span>
+                        <span
+                          className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+                            activeModule.bus === "HS-CAN"
+                              ? "bg-sky-500/15 text-sky-300"
+                              : "bg-violet-500/15 text-violet-300"
+                          }`}
+                        >
+                          {activeModule.bus} • {activeModule.tx_id}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 flex items-center gap-4 text-[11px] font-mono text-slate-500">
+                        <span>Part: {activeModule.part_number}</span>
+                        <span>Strategy: {activeModule.strategy}</span>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {/* View Switcher */}
+                      <div className="inline-flex rounded-lg border border-slate-800 bg-slate-950 p-0.5">
+                        <button
+                          onClick={() => setActiveTab("plain")}
+                          className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
+                            activeTab === "plain"
+                              ? "bg-sky-500/20 text-sky-300"
+                              : "text-slate-400 hover:text-slate-200"
+                          }`}
+                        >
+                          <Sliders className="h-3.5 w-3.5" />
+                          Plain-English ({activeModule.parameters.length})
+                        </button>
+                        <button
+                          onClick={() => setActiveTab("hex")}
+                          className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
+                            activeTab === "hex"
+                              ? "bg-sky-500/20 text-sky-300"
+                              : "text-slate-400 hover:text-slate-200"
+                          }`}
+                        >
+                          <Code2 className="h-3.5 w-3.5" />
+                          As-Built Hex ({activeModule.blocks.length})
+                        </button>
+                      </div>
+
+                      <button
+                        onClick={() => setShowBackupModal(true)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700 cursor-pointer"
+                      >
+                        <FileCode2 className="h-3.5 w-3.5 text-sky-400" />
+                        Backup / Compare
+                      </button>
+
+                      {activeDiffCount > 0 && (
+                        <button
+                          onClick={handleRevertAll}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-700 cursor-pointer"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" />
+                          Revert ({activeDiffCount})
+                        </button>
+                      )}
+
+                      <button
+                        onClick={() => void handleOpenWritePreview()}
+                        disabled={activeDiffCount === 0 || busy}
+                        className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                          activeDiffCount > 0
+                            ? "bg-amber-600 text-white hover:bg-amber-500"
+                            : "bg-slate-800 text-slate-500 cursor-not-allowed"
+                        }`}
+                      >
+                        {activeDiffCount > 0 ? (
+                          <>
+                            <Save className="h-3.5 w-3.5" />
+                            Write {activeDiffCount} Block{activeDiffCount === 1 ? "" : "s"}
+                          </>
+                        ) : (
+                          <>
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            Synced
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Active Editor Content */}
+                  <div className="flex-1 overflow-y-auto p-5">
+                    {activeTab === "plain" ? (
+                      <PlainEnglishEditor
+                        parameters={activeModule.parameters}
+                        liveBlocks={liveBlocks}
+                        stagedBlocks={stagedBlocks}
+                        onUpdateBlock={handleUpdateBlock}
+                      />
+                    ) : (
+                      <AsBuiltHexEditor
+                        blocks={activeModule.blocks}
+                        liveBlocks={liveBlocks}
+                        stagedBlocks={stagedBlocks}
+                        onUpdateBlock={handleUpdateBlock}
+                        onRevertBlock={handleRevertBlock}
+                      />
+                    )}
+                  </div>
+                </>
+              )}
+
+              {workspaceMode === "dtcs" && (
+                <div className="flex-1 overflow-y-auto p-5">
+                  <DtcPanel onNotify={showToast} />
+                </div>
+              )}
+
+              {workspaceMode === "livedata" && (
+                <div className="flex-1 overflow-y-auto p-5">
+                  <LiveDataPanel vin={connection.vin ?? null} onNotify={showToast} />
+                </div>
+              )}
+
+              {workspaceMode === "procedures" && (
+                <div className="flex-1 overflow-y-auto p-5">
+                  <ServiceProceduresPanel
+                    writeEnabled={connection.write_enabled}
+                    onNotify={showToast}
+                  />
+                </div>
+              )}
+            </>
+          )}
+        </main>
+      </div>
+
+      {/* Bottom Live CAN/UDS Bus Monitor */}
+      <BusMonitor
+        frames={frames}
+        wsConnected={wsConnected}
+        onClear={() => {
+          setFrames([]);
+          void api.clearBusMonitor();
+        }}
+      />
+
+      {previewModal && (
+        <WriteConfirmModal
+          preview={previewModal}
+          writeEnabled={connection.write_enabled}
+          busy={busy}
+          onConfirm={(resetMod) => void handleConfirmWrite(resetMod)}
+          onClose={() => setPreviewModal(null)}
+        />
+      )}
+
+      {showBackupModal && activeModule && (
+        <BackupCompareModal
+          moduleAcronym={activeModule.acronym}
+          onApplyBlocks={handleApplyImportedBlocks}
+          onClose={() => setShowBackupModal(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+export default App;

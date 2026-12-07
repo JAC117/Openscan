@@ -1,0 +1,143 @@
+vehicle:
+  id: ford_mustang_2015_2023
+  make: Ford
+  model: Mustang (S550)
+  years: [2015, 2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023]
+  platform: S550
+  sample_vin: 1FA6P8CF5K5198765
+  description: 6th Generation Ford Mustang (S550) starter As-Built configuration database.
+
+modules:
+  - acronym: BCM
+    name: Body Control Module
+    bus: HS-CAN
+    tx_id: 0x726
+    rx_id: 0x72E
+    part_number: JR3T-14B476-BA
+    strategy: JR3T-14C184-AB
+    asbuilt_blocks:
+      - block: "726-27-01"
+        did: 0xDE1A
+        data_length: 5
+        default_hex: "0101 0000 00"
+        description: Fog Lamps & High Beam Interlock
+      - block: "726-41-02"
+        did: 0xDE28
+        data_length: 5
+        default_hex: "0001 0001 00"
+        description: Double Horn Honk & Keyless Exit
+    parameters:
+      - id: mustang_bambi_mode
+        name: Fog Lights with High Beams
+        category: Exterior Lighting
+        block: "726-27-01"
+        byte_index: 1
+        mask: 0x0F
+        risk: low
+        description: Keeps fog lamps active when switching to high beams.
+        options:
+          - label: Disabled (Factory)
+            value: 0x01
+          - label: Enabled
+            value: 0x00
+      - id: mustang_double_honk
+        name: Double Horn Honk on Keyless Exit
+        category: Chimes & Alerts
+        block: "726-41-02"
+        byte_index: 1
+        mask: 0x0F
+        risk: low
+        description: Disables the loud double-honk when exiting the Mustang while running.
+        options:
+          - label: Enabled (Factory)
+            value: 0x01
+          - label: Disabled
+            value: 0x00
+
+  - acronym: IPC
+    name: Instrument Panel Cluster (12" Digital)
+    bus: HS-CAN
+    tx_id: 0x720
+    rx_id: 0x728
+    part_number: JR3T-10849-CLA
+    strategy: JR3T-14C026-CD
+    asbuilt_blocks:
+      - block: "720-06-01"
+        did: 0xDE05
+        data_length: 5
+        default_hex: "706E 6000 00"
+        description: Track Apps & MyColor Performance Gauges
+    parameters:
+      - id: mustang_track_apps
+        name: Track Apps & Line Lock Menu
+        category: Performance
+        block: "720-06-01"
+        byte_index: 1
+        mask: 0x0F
+        risk: medium
+        description: Enables Track Apps menu (acceleration timer, lap timer, brake performance).
+        options:
+          - label: Standard Track Apps (Factory)
+            value: 0x0E
+          - label: Track Apps + Extended Telemetry
+            value: 0x0F
+
+  - acronym: APIM
+    name: Accessory Protocol Interface Module (SYNC 3)
+    bus: HS-CAN
+    tx_id: 0x7D0
+    rx_id: 0x7D8
+    part_number: JR3T-14G371-CEB
+    strategy: GB5T-14G374-CB
+    asbuilt_blocks:
+      - block: "7D0-02-01"
+        did: 0xDE01
+        data_length: 5
+        default_hex: "5553 0303 C4"
+        description: Mustang Boot Splash Screen
+    parameters:
+      - id: mustang_splash
+        name: SYNC 3 Boot Splash Animation
+        category: Infotainment (SYNC 3)
+        block: "7D0-02-01"
+        byte_index: 2
+        mask: 0x0F
+        risk: low
+        description: Selects the startup animation on the SYNC 3 display.
+        options:
+          - label: Running Pony (Factory)
+            value: 0x03
+          - label: Shelby Cobra GT350
+            value: 0x07
+          - label: Shelby GT500
+            value: 0x09
+          - label: Ford GT
+            value: 0x0D
+
+  - acronym: ACM
+    name: Audio Control Module
+    bus: MS-CAN
+    tx_id: 0x727
+    rx_id: 0x72F
+    part_number: JR3T-19C107-CA
+    strategy: JR3T-14C044-CA
+    asbuilt_blocks:
+      - block: "727-01-01"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "1801 3808 00"
+        description: Engine Sound Enhancement (ESE)
+    parameters:
+      - id: mustang_ese
+        name: Active Noise Cancellation / Engine Sound Enhancement
+        category: Audio
+        block: "727-01-01"
+        byte_index: 3
+        mask: 0x0F
+        risk: low
+        description: Disables synthetic engine sound played through the cabin speakers.
+        options:
+          - label: Enabled (Factory)
+            value: 0x08
+          - label: Disabled
+            value: 0x00
