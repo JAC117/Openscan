@@ -26,7 +26,7 @@ VENV_DIR = BACKEND_DIR / ".venv"
 def _ensure_in_venv() -> None:
     """Re-exec inside backend/.venv if available so dependencies are guaranteed."""
     py = VENV_DIR / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-    if py.exists() and Path(sys.executable).resolve() != py.resolve():
+    if py.exists() and Path(sys.prefix).resolve() != VENV_DIR.resolve():
         raise SystemExit(subprocess.call([str(py), str(Path(__file__).resolve()), *sys.argv[1:]]))
 
 
