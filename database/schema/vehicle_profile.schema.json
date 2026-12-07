@@ -65,7 +65,7 @@
                 "id": { "type": "string", "pattern": "^[a-z0-9_]+$" },
                 "name": { "type": "string", "minLength": 1 },
                 "category": { "type": "string", "minLength": 1 },
-                "block": { "type": "string", "pattern": "^[0-9A-F]{3}-[0-9A-F]{2}-[0-9A-F]{2}$" },
+                "block": { "type": "string", "pattern": "^[0-9A-F]{3}-[0-9A-F]{2,3}-[0-9A-F]{2,3}$" },
                 "byte_index": { "type": "integer", "minimum": 0, "maximum": 63 },
                 "mask": { "type": "integer", "minimum": 1, "maximum": 255 },
                 "risk": { "type": "string", "enum": ["low", "medium", "caution"] },

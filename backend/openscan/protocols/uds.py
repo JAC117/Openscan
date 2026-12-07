@@ -116,8 +116,30 @@ class UdsClient:
     def __init__(self, adapter: TransportAdapter) -> None:
         self.adapter = adapter
 
-    def _request(self, tx_id: int, rx_id: int, payload: bytes) -> bytes:
+    def _request(
+        self,
+        tx_id: int,
+        rx_id: int,
+        payload: bytes,
+        *,
+        max_pending: int = 10,
+        pending_timeout: float = 5.0,
+    ) -> bytes:
         response = self.adapter.send_isotp(tx_id, rx_id, payload)
+        pending_count = 0
+        while (
+            response
+            and response[0] == SID_NEGATIVE_RESPONSE
+            and len(response) >= 3
+            and response[2] == 0x78
+        ):
+            pending_count += 1
+            if pending_count > max_pending:
+                raise TimeoutError(
+                    f"Exceeded {max_pending} UDS ResponsePending (0x78) waits from module 0x{tx_id:03X}"
+                )
+            response = self.adapter.receive_isotp(tx_id, rx_id, timeout=pending_timeout)
+
         if not response:
             raise TimeoutError(f"No UDS response from module 0x{tx_id:03X}")
         if response[0] == SID_NEGATIVE_RESPONSE and len(response) >= 3:

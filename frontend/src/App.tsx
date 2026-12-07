@@ -52,6 +52,7 @@ export function App() {
   const [modules, setModules] = useState<DiscoveredModule[]>([]);
   const [selectedAcronym, setSelectedAcronym] = useState<string | null>(null);
   const [activeModule, setActiveModule] = useState<ModuleAsBuilt | null>(null);
+  const [liveByModule, setLiveByModule] = useState<Record<string, Record<string, string>>>({});
   const [stagedByModule, setStagedByModule] = useState<Record<string, Record<string, string>>>({});
   const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>("asbuilt");
   const [activeTab, setActiveTab] = useState<EditorTab>("plain");
@@ -154,9 +155,13 @@ export function App() {
       for (const blk of data.blocks) {
         liveMap[blk.block] = blk.data_hex;
       }
+      setLiveByModule((prev) => ({
+        ...prev,
+        [data.acronym]: liveMap,
+      }));
       setStagedByModule((prev) => ({
         ...prev,
-        [acronym]: prev[acronym] ?? liveMap,
+        [data.acronym]: prev[data.acronym] ?? liveMap,
       }));
       const status = await api.getConnection();
       setConnection(status);
@@ -181,6 +186,7 @@ export function App() {
       });
       const scan = await api.scanVehicle();
       setModules(scan.modules);
+      setLiveByModule({});
       setStagedByModule({});
       const status = await api.getConnection();
       setConnection(status);
@@ -229,6 +235,7 @@ export function App() {
       setModules([]);
       setSelectedAcronym(null);
       setActiveModule(null);
+      setLiveByModule({});
       setStagedByModule({});
       showToast("info", "Disconnected from adapter.");
     } finally {
@@ -271,11 +278,16 @@ export function App() {
 
   const dirtyModules = useMemo(() => {
     const set = new Set<string>();
-    if (activeModule && activeDiffCount > 0) {
-      set.add(activeModule.acronym);
+    for (const [acronym, staged] of Object.entries(stagedByModule)) {
+      const base =
+        activeModule?.acronym === acronym ? liveBlocks : liveByModule[acronym];
+      if (!base) continue;
+      if (Object.keys(base).some((k) => staged[k] !== undefined && staged[k] !== base[k])) {
+        set.add(acronym);
+      }
     }
     return set;
-  }, [activeModule, activeDiffCount]);
+  }, [stagedByModule, liveByModule, activeModule, liveBlocks]);
 
   const handleUpdateBlock = (blockLabel: string, newDataHex: string) => {
     if (!activeModule) return;
@@ -328,7 +340,8 @@ export function App() {
       for (const blk of result.updated_module.blocks) {
         freshLive[blk.block] = blk.data_hex;
       }
-      setStagedByModule((prev) => ({ ...prev, [activeModule.acronym]: freshLive }));
+      setLiveByModule((prev) => ({ ...prev, [result.updated_module.acronym]: freshLive }));
+      setStagedByModule((prev) => ({ ...prev, [result.updated_module.acronym]: freshLive }));
       setPreviewModal(null);
       showToast(
         "success",

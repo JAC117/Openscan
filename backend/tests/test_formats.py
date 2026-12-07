@@ -114,3 +114,34 @@ def test_three_digit_blocks_and_lines_checksums() -> None:
     assert all(b.checksum_valid for b in parsed.blocks)
 
 
+def test_three_digit_abt_serialize_round_trip(tmp_path) -> None:
+    """Verify serialize_abt -> parse_abt round-trip for 3-digit block/line IDs and path traversal checks."""
+    from pathlib import Path
+    import pytest
+    from openscan.asbuilt.backup import BackupManager
+
+    blocks = {
+        "703-162-01": bytes.fromhex("0000000000"),
+        "706-29-201": bytes.fromhex("000000D3"),
+        "7E1-165-52": bytes.fromhex("39"),
+        "6F0-01-01": bytes.fromhex("0000000000"),
+        "703-300-01": bytes.fromhex("112233"),
+    }
+    serialized = serialize_abt(blocks, vin="1FTEW1EG8JFA12345", module_acronym="AWD")
+    reparsed = parse_abt(serialized)
+    assert reparsed.vin == "1FTEW1EG8JFA12345"
+    assert all(b.checksum_valid for b in reparsed.blocks)
+    assert {b.label: b.data for b in reparsed.blocks} == blocks
+
+    # Verify sibling-prefix path traversal is rejected by BackupManager
+    root = Path(tmp_path) / "backups"
+    sibling = Path(tmp_path) / "backups_other"
+    root.mkdir()
+    sibling.mkdir()
+    (sibling / "leak.abt").write_text(serialized, encoding="utf-8")
+
+    mgr = BackupManager(root_dir=root)
+    with pytest.raises(ValueError, match="Invalid backup path"):
+        mgr.load_backup("../backups_other/leak.abt")
+    with pytest.raises(ValueError, match="Invalid master backup path"):
+        mgr.get_master_backup_zip("../backups_other")

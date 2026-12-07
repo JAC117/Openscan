@@ -48,7 +48,7 @@ export function LiveDataPanel({ vin, onNotify }: LiveDataPanelProps) {
     if (!streaming || selectedIds.length === 0) return;
     let cancelled = false;
 
-    const poll = async () => {
+    const pollLoop = async () => {
       try {
         const res = await api.sampleLiveData(selectedIds);
         if (cancelled) return;
@@ -61,15 +61,17 @@ export function LiveDataPanel({ vin, onNotify }: LiveDataPanelProps) {
           { timestamp: res.timestamp, epoch_ms: res.epoch_ms, values: map },
         ]);
       } catch {
-        // stop polling cleanly on disconnect
+        // ignore transient error or disconnect
+      }
+      if (!cancelled) {
+        timerRef.current = window.setTimeout(() => void pollLoop(), 600);
       }
     };
 
-    void poll();
-    timerRef.current = window.setInterval(() => void poll(), 600);
+    void pollLoop();
     return () => {
       cancelled = true;
-      if (timerRef.current !== null) window.clearInterval(timerRef.current);
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
     };
   }, [streaming, selectedIds]);
 

@@ -109,3 +109,43 @@ def test_full_asbuilt_workflow_with_safety_and_backup(
         assert compare.status_code == 200
         assert len(compare.json()["diffs"]) == 1
         assert compare.json()["diffs"][0]["label"] == "726-27-01"
+
+
+def test_concurrent_api_requests_thread_safe(
+    tmp_path: Path, standalone_sim_url: str
+) -> None:
+    """Verify concurrent HS-CAN and MS-CAN requests serialize cleanly without corrupting ELM327 state."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    app = create_app(backup_dir=tmp_path / "backups")
+    with TestClient(app) as client:
+        conn = client.post(
+            "/api/v1/connection/connect",
+            json={
+                "adapter_type": "elm327",
+                "profile_id": "ford_f150_2015_2020",
+                "port": standalone_sim_url,
+            },
+        )
+        assert conn.status_code == 200
+        assert client.post("/api/v1/vehicle/scan").status_code == 200
+
+        def worker(i: int) -> int:
+            if i % 3 == 0:
+                r = client.post(
+                    "/api/v1/live-data/sample",
+                    json={"pid_ids": ["bcm_battery_voltage", "acm_amp_voltage"]},
+                )
+            elif i % 3 == 1:
+                # MS-CAN module read
+                r = client.get("/api/v1/modules/DDM/asbuilt")
+            else:
+                # HS-CAN module read
+                r = client.get("/api/v1/modules/BCM/asbuilt")
+            assert r.status_code == 200, r.text
+            return r.status_code
+
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            statuses = list(pool.map(worker, range(18)))
+        assert all(s == 200 for s in statuses)
+

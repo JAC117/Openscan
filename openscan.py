@@ -84,11 +84,12 @@ def ensure_frontend_build(*, force_rebuild: bool = False) -> None:
     subprocess.run([npm, "run", "build"], cwd=str(FRONTEND_DIR), check=True)
 
 
-def find_available_port(preferred: int) -> int:
+def find_available_port(preferred: int, host: str = "127.0.0.1") -> int:
+    bind_host = host if host not in ("", "*") else "0.0.0.0"
     for port in (preferred, *range(preferred + 1, preferred + 20)):
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
             try:
-                sock.bind(("127.0.0.1", port))
+                sock.bind((bind_host, port))
                 return port
             except OSError:
                 continue
@@ -123,13 +124,14 @@ def main() -> int:
     py = ensure_backend_venv()
     ensure_frontend_build(force_rebuild=args.rebuild)
 
-    port = find_available_port(args.port)
-    url = f"http://{args.host}:{port}"
+    port = find_available_port(args.port, host=args.host)
+    client_host = "127.0.0.1" if args.host in ("0.0.0.0", "::", "") else args.host
+    url = f"http://{client_host}:{port}"
 
     if not args.no_browser:
         threading.Thread(target=open_browser_when_ready, args=(url,), daemon=True).start()
 
-    print(f"[Openscan] Starting workstation server at {url} (Press Ctrl+C to stop)")
+    print(f"[Openscan] Starting workstation server at {url} (bind={args.host}:{port}, Ctrl+C to stop)")
     cmd = [
         str(py),
         "-m",

@@ -89,20 +89,38 @@ class SocketCanAdapter(TransportAdapter):
                         if (fc_bytes[0] >> 4) == 0x3:
                             break
 
+        return self.receive_isotp(tx_id, rx_id, timeout=timeout)
+
+    def receive_isotp(self, tx_id: int, rx_id: int, timeout: float = 5.0) -> bytes:
+        if not self._connected or self._bus is None or can is None:
+            raise RuntimeError("SocketCanAdapter is not connected")
+
         reassembler = IsoTpReassembler()
         deadline = time.monotonic() + timeout
+        pending_count = 0
         while time.monotonic() < deadline:
             rx_msg = self._bus.recv(timeout=max(0.05, deadline - time.monotonic()))
             if rx_msg is None or rx_msg.arbitration_id != rx_id:
                 continue
             raw = bytes(rx_msg.data)
-            self._emit_frame(direction="RX", can_id=rx_id, raw_frame=raw)
             completed, needs_fc = reassembler.feed(raw)
+            self._emit_frame(
+                direction="RX",
+                can_id=rx_id,
+                raw_frame=raw,
+                uds_payload=completed,
+            )
             if needs_fc:
                 fc = FlowControlFrame().to_bytes()
                 self._bus.send(can.Message(arbitration_id=tx_id, data=fc, is_extended_id=False))
                 self._emit_frame(direction="TX", can_id=tx_id, raw_frame=fc)
             if completed is not None:
+                if len(completed) >= 3 and completed[0] == 0x7F and completed[2] == 0x78:
+                    pending_count += 1
+                    if pending_count > 10:
+                        return completed
+                    deadline = time.monotonic() + max(timeout, 5.0)
+                    continue
                 return completed
 
         raise TimeoutError(f"SocketCAN timeout waiting for response from 0x{rx_id:03X}")

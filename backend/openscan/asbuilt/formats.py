@@ -168,6 +168,29 @@ def parse_abt(content: str, *, filename: str | None = None) -> ParsedAsBuiltFile
     return ParsedAsBuiltFile(file_format="abt", vin=vin, blocks=blocks)
 
 
+def _encode_abt_header(label: str) -> str | None:
+    """Encode a 'MMM-BB(B)-LL(L)' label into a 7-char FORScan .abt compact header.
+
+    Uses FORScan 2.3.x+ G-prefix encoding ('G'..'V' high nibble + '0'..'F' low nibble)
+    for standard decimal block/line numbers 0..255 (supporting both 2-digit and 3-digit
+    labels such as '726-27-01', '703-162-01', and '706-29-201'). Falls back to classic
+    7-char hex header for 2-char hex segments, or None if hyphenated format is required.
+    """
+    addr = parse_block_label(label)
+    if addr.block_str.isdigit() and addr.line_str.isdigit():
+        blk_num = int(addr.block_str, 10)
+        line_num = int(addr.line_str, 10)
+        if 0 <= blk_num <= 255 and 0 <= line_num <= 255:
+            blk_hi = chr(ord("G") + ((blk_num >> 4) & 0x0F))
+            blk_lo = f"{blk_num & 0x0F:X}"
+            line_hi = chr(ord("G") + ((line_num >> 4) & 0x0F))
+            line_lo = f"{line_num & 0x0F:X}"
+            return f"{addr.module_id:03X}{blk_hi}{blk_lo}{line_hi}{line_lo}"
+    if len(addr.block_str) == 2 and len(addr.line_str) == 2:
+        return addr.compact
+    return None
+
+
 def serialize_abt(
     blocks: dict[str, bytes],
     *,
@@ -185,7 +208,11 @@ def serialize_abt(
         addr = parse_block_label(label)
         raw_with_cs = append_checksum(label, blocks[label])
         lines.append(f";Block {idx}")
-        lines.append(f"{addr.compact}{raw_with_cs.hex().upper()}")
+        compact_hdr = _encode_abt_header(label)
+        if compact_hdr is not None:
+            lines.append(f"{compact_hdr}{raw_with_cs.hex().upper()}")
+        else:
+            lines.append(f"{addr.label} {' '.join(format_hex_groups(raw_with_cs))}")
 
     return "\n".join(lines) + "\n"
 

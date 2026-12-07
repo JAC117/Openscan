@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { CheckCircle2, RotateCcw } from "lucide-react";
 import type { AsBuiltBlock } from "../types/openscan";
 import { calculateFordChecksum, formatAsBuiltGroups } from "../utils/asbuilt";
@@ -17,12 +18,54 @@ export function AsBuiltHexEditor({
   onUpdateBlock,
   onRevertBlock,
 }: AsBuiltHexEditorProps) {
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+
+  // Clear local drafts when the module's block list changes
+  useEffect(() => {
+    setDrafts({});
+  }, [blocks]);
+
   const handleDataInput = (block: AsBuiltBlock, rawInput: string) => {
     const cleaned = rawInput.replace(/[^0-9A-Fa-f]/g, "").toUpperCase();
     const expectedLen = block.data_length * 2;
-    if (cleaned.length <= expectedLen) {
-      onUpdateBlock(block.block, cleaned.padEnd(expectedLen, "0"));
+    if (cleaned.length > expectedLen) return;
+
+    if (cleaned.length === expectedLen) {
+      setDrafts((prev) => {
+        if (!(block.block in prev)) return prev;
+        const next = { ...prev };
+        delete next[block.block];
+        return next;
+      });
+      onUpdateBlock(block.block, cleaned);
+    } else {
+      setDrafts((prev) => ({ ...prev, [block.block]: cleaned }));
     }
+  };
+
+  const handleDataBlur = (block: AsBuiltBlock, fallbackHex: string) => {
+    const draft = drafts[block.block];
+    if (draft === undefined) return;
+    const expectedLen = block.data_length * 2;
+    const committed = draft.length === 0 ? fallbackHex : draft.padEnd(expectedLen, "0");
+    setDrafts((prev) => {
+      const next = { ...prev };
+      delete next[block.block];
+      return next;
+    });
+    if (committed !== fallbackHex) {
+      onUpdateBlock(block.block, committed);
+    }
+  };
+
+  const handleRevert = (blockLabel: string) => {
+    setDrafts((prev) => {
+      if (!(blockLabel in prev)) return prev;
+      const next = { ...prev };
+      delete next[blockLabel];
+      return next;
+    });
+    onRevertBlock(blockLabel);
   };
 
   return (
@@ -49,12 +92,20 @@ export function AsBuiltHexEditor({
           </thead>
           <tbody className="divide-y divide-slate-800/80">
             {blocks.map((blk) => {
+              const expectedLen = blk.data_length * 2;
               const liveHex = liveBlocks[blk.block] ?? blk.data_hex;
               const stagedHex = stagedBlocks[blk.block] ?? liveHex;
-              const isModified = stagedHex !== liveHex;
+              const draftHex = drafts[blk.block];
+              const displayHex = draftHex ?? stagedHex;
+              const previewHex =
+                draftHex !== undefined
+                  ? (draftHex.length === 0 ? stagedHex : draftHex.padEnd(expectedLen, "0"))
+                  : stagedHex;
+              const isIncomplete = draftHex !== undefined && draftHex.length < expectedLen;
+              const isModified = previewHex !== liveHex;
               const liveCs = calculateFordChecksum(blk.block, liveHex);
-              const stagedCs = calculateFordChecksum(blk.block, stagedHex);
-              const groups = formatAsBuiltGroups(stagedHex, stagedCs);
+              const stagedCs = calculateFordChecksum(blk.block, previewHex);
+              const groups = formatAsBuiltGroups(previewHex, stagedCs);
 
               return (
                 <tr
@@ -76,15 +127,23 @@ export function AsBuiltHexEditor({
                       <input
                         aria-label={`Hex data for ${blk.block}`}
                         type="text"
-                        value={stagedHex}
-                        maxLength={blk.data_length * 2}
+                        value={displayHex}
+                        maxLength={expectedLen}
                         onChange={(e) => handleDataInput(blk, e.target.value)}
+                        onBlur={() => handleDataBlur(blk, stagedHex)}
                         className={`h-8 w-36 rounded border px-2.5 font-mono text-xs tracking-wider focus:outline-none ${
-                          isModified
-                            ? "border-amber-500/60 bg-slate-950 text-amber-200 focus:border-amber-400"
-                            : "border-slate-700 bg-slate-950 text-slate-100 focus:border-sky-500"
+                          isIncomplete
+                            ? "border-sky-500/70 bg-slate-950 text-sky-200 focus:border-sky-400"
+                            : isModified
+                              ? "border-amber-500/60 bg-slate-950 text-amber-200 focus:border-amber-400"
+                              : "border-slate-700 bg-slate-950 text-slate-100 focus:border-sky-500"
                         }`}
                       />
+                      {isIncomplete && (
+                        <span className="font-mono text-[10px] text-sky-400">
+                          {displayHex.length}/{expectedLen} hex chars
+                        </span>
+                      )}
                       {isModified && (
                         <span className="font-mono text-[10px] text-slate-500">
                           ECU: {liveHex} (CS {liveCs})
@@ -118,9 +177,9 @@ export function AsBuiltHexEditor({
                   </td>
                   <td className="px-3 py-3 text-slate-400 max-w-xs">{blk.description}</td>
                   <td className="px-3 py-3 text-right whitespace-nowrap">
-                    {isModified ? (
+                    {isModified || isIncomplete ? (
                       <button
-                        onClick={() => onRevertBlock(blk.block)}
+                        onClick={() => handleRevert(blk.block)}
                         className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-slate-200 hover:bg-slate-700 cursor-pointer"
                       >
                         <RotateCcw className="h-3 w-3" />

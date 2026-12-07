@@ -5,7 +5,9 @@ from __future__ import annotations
 import asyncio
 from collections import deque
 from dataclasses import asdict
+from datetime import datetime, timezone
 from pathlib import Path
+import threading
 from typing import Any
 
 from ..adapters.base import BusFrameEvent, TransportAdapter
@@ -36,7 +38,6 @@ from ..protocols.uds import (
     SESSION_EXTENDED,
     UdsClient,
 )
-from datetime import datetime, timezone
 from .models import (
     AdapterOption,
     AffectedParameterDiff,
@@ -85,6 +86,7 @@ class DiagnosticSessionManager:
         self.vin: str | None = None
         self.write_enabled: bool = False
         self.discovered: dict[str, DiscoveredModule] = {}
+        self._lock = threading.RLock()
 
         # Bus monitor ring buffer & async WebSocket subscribers
         self._frame_history: deque[dict[str, Any]] = deque(maxlen=250)
@@ -174,20 +176,21 @@ class DiagnosticSessionManager:
         return options
 
     def status(self) -> ConnectionStatus:
-        if not self.adapter or not self.adapter.connected:
-            return ConnectionStatus(connected=False, write_enabled=False)
-        info = self.adapter.info()
-        return ConnectionStatus(
-            connected=True,
-            adapter_type=self.adapter.adapter_type,
-            adapter_name=info.get("name"),
-            firmware=info.get("firmware"),
-            current_bus=self.adapter.current_bus,
-            write_enabled=self.write_enabled,
-            profile_id=self.active_profile.id if self.active_profile else None,
-            vehicle_name=self.active_profile.display_name if self.active_profile else None,
-            vin=self.vin,
-        )
+        with self._lock:
+            if not self.adapter or not self.adapter.connected:
+                return ConnectionStatus(connected=False, write_enabled=False)
+            info = self.adapter.info()
+            return ConnectionStatus(
+                connected=True,
+                adapter_type=self.adapter.adapter_type,
+                adapter_name=info.get("name"),
+                firmware=info.get("firmware"),
+                current_bus=self.adapter.current_bus,
+                write_enabled=self.write_enabled,
+                profile_id=self.active_profile.id if self.active_profile else None,
+                vehicle_name=self.active_profile.display_name if self.active_profile else None,
+                vin=self.vin,
+            )
 
     def connect(
         self,
@@ -198,49 +201,52 @@ class DiagnosticSessionManager:
         baudrate: int = 115200,
         channel: str | None = None,
     ) -> ConnectionStatus:
-        self.disconnect()
-        profile = self.db.get_profile(profile_id)
+        with self._lock:
+            self.disconnect()
+            profile = self.db.get_profile(profile_id)
 
-        if adapter_type == "elm327":
-            if not port:
-                raise ValueError("Serial port or socket:// URL is required for ELM327/STN adapter")
-            adapter: TransportAdapter = Elm327StnAdapter(port=port, baudrate=baudrate)
-        elif adapter_type == "socketcan":
-            adapter = SocketCanAdapter(channel=channel or "can0")
-        else:
-            raise ValueError(f"Unsupported adapter_type: {adapter_type}")
+            if adapter_type == "elm327":
+                if not port:
+                    raise ValueError("Serial port or socket:// URL is required for ELM327/STN adapter")
+                adapter: TransportAdapter = Elm327StnAdapter(port=port, baudrate=baudrate)
+            elif adapter_type == "socketcan":
+                adapter = SocketCanAdapter(channel=channel or "can0")
+            else:
+                raise ValueError(f"Unsupported adapter_type: {adapter_type}")
 
-        adapter.add_listener(self._on_bus_frame)
-        adapter.connect()
+            adapter.add_listener(self._on_bus_frame)
+            adapter.connect()
 
-        self.adapter = adapter
-        self.uds = UdsClient(adapter)
-        self.active_profile = profile
-        # Always default to Read-Only Mode for safety!
-        self.write_enabled = False
-        self.vin = None
-        self.discovered.clear()
-        return self.status()
+            self.adapter = adapter
+            self.uds = UdsClient(adapter)
+            self.active_profile = profile
+            # Always default to Read-Only Mode for safety!
+            self.write_enabled = False
+            self.vin = None
+            self.discovered.clear()
+            return self.status()
 
     def disconnect(self) -> ConnectionStatus:
-        if self.adapter is not None:
-            try:
-                self.adapter.remove_listener(self._on_bus_frame)
-                self.adapter.disconnect()
-            finally:
-                self.adapter = None
-                self.uds = None
-        self.active_profile = None
-        self.vin = None
-        self.write_enabled = False
-        self.discovered.clear()
-        return self.status()
+        with self._lock:
+            if self.adapter is not None:
+                try:
+                    self.adapter.remove_listener(self._on_bus_frame)
+                    self.adapter.disconnect()
+                finally:
+                    self.adapter = None
+                    self.uds = None
+            self.active_profile = None
+            self.vin = None
+            self.write_enabled = False
+            self.discovered.clear()
+            return self.status()
 
     def set_write_enabled(self, enabled: bool) -> ConnectionStatus:
-        if not self.adapter or not self.adapter.connected:
-            raise RuntimeError("Connect to an adapter before changing Write Mode")
-        self.write_enabled = enabled
-        return self.status()
+        with self._lock:
+            if not self.adapter or not self.adapter.connected:
+                raise RuntimeError("Connect to an adapter before changing Write Mode")
+            self.write_enabled = enabled
+            return self.status()
 
     def _require_connected(self) -> tuple[TransportAdapter, UdsClient, VehicleProfile]:
         if not self.adapter or not self.adapter.connected or not self.uds or not self.active_profile:
@@ -248,53 +254,55 @@ class DiagnosticSessionManager:
         return self.adapter, self.uds, self.active_profile
 
     def scan_vehicle(self) -> ScanResponse:
-        adapter, uds, profile = self._require_connected()
-        self.discovered.clear()
-        detected_vin: str | None = None
+        with self._lock:
+            adapter, uds, profile = self._require_connected()
+            self.discovered.clear()
+            detected_vin: str | None = None
 
-        for bus in ("HS-CAN", "MS-CAN"):
-            bus_modules = [m for m in profile.modules if m.bus == bus]
-            if not bus_modules:
-                continue
-            adapter.set_bus(bus)
-            for mod in bus_modules:
-                try:
-                    part_raw = uds.read_data_by_identifier(mod.tx_id, mod.rx_id, DID_PART_NUMBER)
-                    strat_raw = uds.read_data_by_identifier(mod.tx_id, mod.rx_id, DID_STRATEGY)
-                    if detected_vin is None:
-                        vin_raw = uds.read_data_by_identifier(mod.tx_id, mod.rx_id, DID_VIN)
-                        detected_vin = vin_raw.decode("ascii", errors="ignore").strip("\x00 ")
-                    disc = DiscoveredModule(
-                        acronym=mod.acronym,
-                        name=mod.name,
-                        bus=mod.bus,
-                        tx_id=f"0x{mod.tx_id:03X}",
-                        rx_id=f"0x{mod.rx_id:03X}",
-                        part_number=part_raw.decode("ascii", errors="ignore").strip("\x00 "),
-                        strategy=strat_raw.decode("ascii", errors="ignore").strip("\x00 "),
-                        block_count=len(mod.asbuilt_blocks),
-                        parameter_count=len(mod.parameters),
-                    )
-                    self.discovered[mod.acronym] = disc
-                except Exception:
+            for bus in ("HS-CAN", "MS-CAN"):
+                bus_modules = [m for m in profile.modules if m.bus == bus]
+                if not bus_modules:
                     continue
+                adapter.set_bus(bus)
+                for mod in bus_modules:
+                    try:
+                        part_raw = uds.read_data_by_identifier(mod.tx_id, mod.rx_id, DID_PART_NUMBER)
+                        strat_raw = uds.read_data_by_identifier(mod.tx_id, mod.rx_id, DID_STRATEGY)
+                        if detected_vin is None:
+                            vin_raw = uds.read_data_by_identifier(mod.tx_id, mod.rx_id, DID_VIN)
+                            detected_vin = vin_raw.decode("ascii", errors="ignore").strip("\x00 ")
+                        disc = DiscoveredModule(
+                            acronym=mod.acronym,
+                            name=mod.name,
+                            bus=mod.bus,
+                            tx_id=f"0x{mod.tx_id:03X}",
+                            rx_id=f"0x{mod.rx_id:03X}",
+                            part_number=part_raw.decode("ascii", errors="ignore").strip("\x00 "),
+                            strategy=strat_raw.decode("ascii", errors="ignore").strip("\x00 "),
+                            block_count=len(mod.asbuilt_blocks),
+                            parameter_count=len(mod.parameters),
+                        )
+                        self.discovered[mod.acronym] = disc
+                    except Exception:
+                        continue
 
-        self.vin = detected_vin or profile.sample_vin
-        return ScanResponse(
-            vin=self.vin,
-            profile_id=profile.id,
-            vehicle_name=profile.display_name,
-            modules=list(self.discovered.values()),
-        )
+            self.vin = detected_vin or profile.sample_vin
+            return ScanResponse(
+                vin=self.vin,
+                profile_id=profile.id,
+                vehicle_name=profile.display_name,
+                modules=list(self.discovered.values()),
+            )
 
     def _read_module_live_blocks(self, mod: ModuleDefinition) -> dict[str, bytes]:
-        adapter, uds, _ = self._require_connected()
-        adapter.set_bus(mod.bus)
-        live: dict[str, bytes] = {}
-        for blk in mod.asbuilt_blocks:
-            raw = uds.read_data_by_identifier(mod.tx_id, mod.rx_id, blk.did)
-            live[blk.block] = raw
-        return live
+        with self._lock:
+            adapter, uds, _ = self._require_connected()
+            adapter.set_bus(mod.bus)
+            live: dict[str, bytes] = {}
+            for blk in mod.asbuilt_blocks:
+                raw = uds.read_data_by_identifier(mod.tx_id, mod.rx_id, blk.did)
+                live[blk.block] = raw
+            return live
 
     @staticmethod
     def _decode_parameters(
@@ -330,41 +338,42 @@ class DiagnosticSessionManager:
         return decoded
 
     def read_module_asbuilt(self, acronym: str) -> ModuleAsBuiltResponse:
-        _, _, profile = self._require_connected()
-        mod = profile.get_module(acronym)
-        if mod is None:
-            raise KeyError(f"Module {acronym} not found in profile {profile.id}")
+        with self._lock:
+            _, _, profile = self._require_connected()
+            mod = profile.get_module(acronym)
+            if mod is None:
+                raise KeyError(f"Module {acronym} not found in profile {profile.id}")
 
-        live_blocks = self._read_module_live_blocks(mod)
-        disc = self.discovered.get(mod.acronym)
+            live_blocks = self._read_module_live_blocks(mod)
+            disc = self.discovered.get(mod.acronym)
 
-        blocks_out: list[AsBuiltBlockOut] = []
-        for blk in mod.asbuilt_blocks:
-            data = live_blocks[blk.block]
-            cs = calculate_checksum_for_label(blk.block, data)
-            blocks_out.append(
-                AsBuiltBlockOut(
-                    block=blk.block,
-                    did=f"0x{blk.did:04X}",
-                    data_length=len(data),
-                    data_hex=data.hex().upper(),
-                    checksum=f"{cs:02X}",
-                    groups=format_hex_groups(data + bytes([cs])),
-                    checksum_valid=True,
-                    description=blk.description,
+            blocks_out: list[AsBuiltBlockOut] = []
+            for blk in mod.asbuilt_blocks:
+                data = live_blocks[blk.block]
+                cs = calculate_checksum_for_label(blk.block, data)
+                blocks_out.append(
+                    AsBuiltBlockOut(
+                        block=blk.block,
+                        did=f"0x{blk.did:04X}",
+                        data_length=len(data),
+                        data_hex=data.hex().upper(),
+                        checksum=f"{cs:02X}",
+                        groups=format_hex_groups(data + bytes([cs])),
+                        checksum_valid=True,
+                        description=blk.description,
+                    )
                 )
-            )
 
-        return ModuleAsBuiltResponse(
-            acronym=mod.acronym,
-            name=mod.name,
-            bus=mod.bus,
-            tx_id=f"0x{mod.tx_id:03X}",
-            part_number=disc.part_number if disc else mod.part_number,
-            strategy=disc.strategy if disc else mod.strategy,
-            blocks=blocks_out,
-            parameters=self._decode_parameters(mod, live_blocks),
-        )
+            return ModuleAsBuiltResponse(
+                acronym=mod.acronym,
+                name=mod.name,
+                bus=mod.bus,
+                tx_id=f"0x{mod.tx_id:03X}",
+                part_number=disc.part_number if disc else mod.part_number,
+                strategy=disc.strategy if disc else mod.strategy,
+                blocks=blocks_out,
+                parameters=self._decode_parameters(mod, live_blocks),
+            )
 
     def _parse_proposed_blocks(
         self, mod: ModuleDefinition, proposed_hex_map: dict[str, str]
@@ -386,124 +395,127 @@ class DiagnosticSessionManager:
     def preview_module_write(
         self, acronym: str, proposed_hex_map: dict[str, str]
     ) -> AsBuiltPreviewResponse:
-        _, _, profile = self._require_connected()
-        mod = profile.get_module(acronym)
-        if mod is None:
-            raise KeyError(f"Module {acronym} not found")
+        with self._lock:
+            _, _, profile = self._require_connected()
+            mod = profile.get_module(acronym)
+            if mod is None:
+                raise KeyError(f"Module {acronym} not found")
 
-        live = self._read_module_live_blocks(mod)
-        proposed = {**live, **self._parse_proposed_blocks(mod, proposed_hex_map)}
-        diffs = diff_asbuilt(live, proposed)
+            live = self._read_module_live_blocks(mod)
+            proposed = {**live, **self._parse_proposed_blocks(mod, proposed_hex_map)}
+            diffs = diff_asbuilt(live, proposed)
 
-        old_params = {p.id: p for p in self._decode_parameters(mod, live)}
-        new_params = {p.id: p for p in self._decode_parameters(mod, proposed)}
-        affected: list[AffectedParameterDiff] = []
-        for pid, old_p in old_params.items():
-            new_p = new_params[pid]
-            if old_p.current_value != new_p.current_value:
-                affected.append(
-                    AffectedParameterDiff(
-                        id=pid,
-                        name=old_p.name,
-                        block=old_p.block,
-                        old_label=old_p.current_label,
-                        new_label=new_p.current_label,
-                        risk=old_p.risk,
+            old_params = {p.id: p for p in self._decode_parameters(mod, live)}
+            new_params = {p.id: p for p in self._decode_parameters(mod, proposed)}
+            affected: list[AffectedParameterDiff] = []
+            for pid, old_p in old_params.items():
+                new_p = new_params[pid]
+                if old_p.current_value != new_p.current_value:
+                    affected.append(
+                        AffectedParameterDiff(
+                            id=pid,
+                            name=old_p.name,
+                            block=old_p.block,
+                            old_label=old_p.current_label,
+                            new_label=new_p.current_label,
+                            risk=old_p.risk,
+                        )
                     )
-                )
 
-        return AsBuiltPreviewResponse(
-            acronym=mod.acronym,
-            has_changes=len(diffs) > 0,
-            block_diffs=[BlockDiffOut(**asdict(d)) for d in diffs],
-            affected_parameters=affected,
-        )
+            return AsBuiltPreviewResponse(
+                acronym=mod.acronym,
+                has_changes=len(diffs) > 0,
+                block_diffs=[BlockDiffOut(**asdict(d)) for d in diffs],
+                affected_parameters=affected,
+            )
 
     def write_module_asbuilt(
         self, acronym: str, proposed_hex_map: dict[str, str], *, reset_module: bool = True
     ) -> AsBuiltWriteResponse:
-        adapter, uds, profile = self._require_connected()
-        if not self.write_enabled:
-            raise PermissionError(
-                "ECU Write blocked: Openscan is currently in Read-Only Mode. "
-                "Explicitly unlock Write Mode before committing changes."
+        with self._lock:
+            adapter, uds, profile = self._require_connected()
+            if not self.write_enabled:
+                raise PermissionError(
+                    "ECU Write blocked: Openscan is currently in Read-Only Mode. "
+                    "Explicitly unlock Write Mode before committing changes."
+                )
+
+            mod = profile.get_module(acronym)
+            if mod is None:
+                raise KeyError(f"Module {acronym} not found")
+
+            live = self._read_module_live_blocks(mod)
+            parsed_updates = self._parse_proposed_blocks(mod, proposed_hex_map)
+            changed_blocks = {
+                label: data for label, data in parsed_updates.items() if live.get(label) != data
+            }
+            if not changed_blocks:
+                raise ValueError("No As-Built changes detected to write")
+
+            # 1. Mandatory automatic pre-write .abt backup
+            vin = self.vin or profile.sample_vin
+            backup_meta: BackupMetadata = self.backups.save_backup(
+                vin=vin,
+                module_acronym=mod.acronym,
+                blocks=live,
+                reason="pre-write-auto",
             )
 
-        mod = profile.get_module(acronym)
-        if mod is None:
-            raise KeyError(f"Module {acronym} not found")
+            # 2. Switch bus, enter Extended Diagnostic Session (0x10 0x03), write DIDs (0x2E)
+            adapter.set_bus(mod.bus)
+            uds.diagnostic_session_control(mod.tx_id, mod.rx_id, SESSION_EXTENDED)
 
-        live = self._read_module_live_blocks(mod)
-        parsed_updates = self._parse_proposed_blocks(mod, proposed_hex_map)
-        changed_blocks = {
-            label: data for label, data in parsed_updates.items() if live.get(label) != data
-        }
-        if not changed_blocks:
-            raise ValueError("No As-Built changes detected to write")
+            written_labels: list[str] = []
+            for label, new_data in sorted(changed_blocks.items()):
+                blk_def = mod.get_block(label)
+                assert blk_def is not None
+                uds.write_data_by_identifier(mod.tx_id, mod.rx_id, blk_def.did, new_data)
+                written_labels.append(label)
 
-        # 1. Mandatory automatic pre-write .abt backup
-        vin = self.vin or profile.sample_vin
-        backup_meta: BackupMetadata = self.backups.save_backup(
-            vin=vin,
-            module_acronym=mod.acronym,
-            blocks=live,
-            reason="pre-write-auto",
-        )
+            # 3. Verify readback before reset
+            verified = True
+            for label in written_labels:
+                blk_def = mod.get_block(label)
+                assert blk_def is not None
+                readback = uds.read_data_by_identifier(mod.tx_id, mod.rx_id, blk_def.did)
+                if readback != changed_blocks[label]:
+                    verified = False
 
-        # 2. Switch bus, enter Extended Diagnostic Session (0x10 0x03), write DIDs (0x2E)
-        adapter.set_bus(mod.bus)
-        uds.diagnostic_session_control(mod.tx_id, mod.rx_id, SESSION_EXTENDED)
+            # 4. Optional ECU Key Off/On Reset (0x11 0x02)
+            did_reset = False
+            if reset_module:
+                uds.ecu_reset(mod.tx_id, mod.rx_id, RESET_KEY_OFF_ON)
+                did_reset = True
 
-        written_labels: list[str] = []
-        for label, new_data in sorted(changed_blocks.items()):
-            blk_def = mod.get_block(label)
-            assert blk_def is not None
-            uds.write_data_by_identifier(mod.tx_id, mod.rx_id, blk_def.did, new_data)
-            written_labels.append(label)
-
-        # 3. Verify readback before reset
-        verified = True
-        for label in written_labels:
-            blk_def = mod.get_block(label)
-            assert blk_def is not None
-            readback = uds.read_data_by_identifier(mod.tx_id, mod.rx_id, blk_def.did)
-            if readback != changed_blocks[label]:
-                verified = False
-
-        # 4. Optional ECU Key Off/On Reset (0x11 0x02)
-        did_reset = False
-        if reset_module:
-            uds.ecu_reset(mod.tx_id, mod.rx_id, RESET_KEY_OFF_ON)
-            did_reset = True
-
-        updated = self.read_module_asbuilt(mod.acronym)
-        return AsBuiltWriteResponse(
-            acronym=mod.acronym,
-            written_blocks=written_labels,
-            verified=verified,
-            module_reset=did_reset,
-            backup=BackupMetadataOut(
-                backup_id=backup_meta.backup_id,
-                vin=backup_meta.vin,
-                module_acronym=backup_meta.module_acronym,
-                timestamp=backup_meta.timestamp,
-                filename=backup_meta.filename,
-                reason=backup_meta.reason,
-                block_count=backup_meta.block_count,
-            ),
-            updated_module=updated,
-        )
+            updated = self.read_module_asbuilt(mod.acronym)
+            return AsBuiltWriteResponse(
+                acronym=mod.acronym,
+                written_blocks=written_labels,
+                verified=verified,
+                module_reset=did_reset,
+                backup=BackupMetadataOut(
+                    backup_id=backup_meta.backup_id,
+                    vin=backup_meta.vin,
+                    module_acronym=backup_meta.module_acronym,
+                    timestamp=backup_meta.timestamp,
+                    filename=backup_meta.filename,
+                    reason=backup_meta.reason,
+                    block_count=backup_meta.block_count,
+                ),
+                updated_module=updated,
+            )
 
     def export_module_abt(self, acronym: str) -> tuple[str, str]:
-        _, _, profile = self._require_connected()
-        mod = profile.get_module(acronym)
-        if mod is None:
-            raise KeyError(f"Module {acronym} not found")
-        live = self._read_module_live_blocks(mod)
-        vin = self.vin or profile.sample_vin
-        content = serialize_abt(live, vin=vin, module_acronym=mod.acronym)
-        filename = f"{vin}_{mod.acronym}.abt"
-        return filename, content
+        with self._lock:
+            _, _, profile = self._require_connected()
+            mod = profile.get_module(acronym)
+            if mod is None:
+                raise KeyError(f"Module {acronym} not found")
+            live = self._read_module_live_blocks(mod)
+            vin = self.vin or profile.sample_vin
+            content = serialize_abt(live, vin=vin, module_acronym=mod.acronym)
+            filename = f"{vin}_{mod.acronym}.abt"
+            return filename, content
 
     def parse_and_compare_file(
         self, filename: str, content: str, compare_module: str | None = None
@@ -522,13 +534,15 @@ class DiagnosticSessionManager:
         ]
 
         diffs_out: list[BlockDiffOut] = []
-        if compare_module and self.adapter and self.adapter.connected and self.active_profile:
-            mod = self.active_profile.get_module(compare_module)
-            if mod is not None:
-                live = self._read_module_live_blocks(mod)
-                target = {b.label: b.data for b in parsed.blocks}
-                diffs = diff_asbuilt(live, target)
-                diffs_out = [BlockDiffOut(**asdict(d)) for d in diffs]
+        if compare_module:
+            with self._lock:
+                if self.adapter and self.adapter.connected and self.active_profile:
+                    mod = self.active_profile.get_module(compare_module)
+                    if mod is not None:
+                        live = self._read_module_live_blocks(mod)
+                        target = {b.label: b.data for b in parsed.blocks}
+                        diffs = diff_asbuilt(live, target)
+                        diffs_out = [BlockDiffOut(**asdict(d)) for d in diffs]
 
         return ParseFileResponse(
             file_format=parsed.file_format,
@@ -559,177 +573,183 @@ class DiagnosticSessionManager:
     # --- Phase 2: DTC Diagnostics, Mode 22 Live Data & Service Procedures ---
 
     def scan_dtcs(self, module_acronym: str | None = None) -> DtcScanResponse:
-        adapter, uds, profile = self._require_connected()
-        target_modules = (
-            [m for m in profile.modules if m.acronym.upper() == module_acronym.upper()]
-            if module_acronym
-            else list(profile.modules)
-        )
-        if module_acronym and not target_modules:
-            raise KeyError(f"Module {module_acronym} not found in profile {profile.id}")
+        with self._lock:
+            adapter, uds, profile = self._require_connected()
+            target_modules = (
+                [m for m in profile.modules if m.acronym.upper() == module_acronym.upper()]
+                if module_acronym
+                else list(profile.modules)
+            )
+            if module_acronym and not target_modules:
+                raise KeyError(f"Module {module_acronym} not found in profile {profile.id}")
 
-        scanned: list[str] = []
-        all_dtcs: list[DtcRecordOut] = []
-        for bus in ("HS-CAN", "MS-CAN"):
-            bus_mods = [m for m in target_modules if m.bus == bus]
-            if not bus_mods:
-                continue
-            adapter.set_bus(bus)
-            for mod in bus_mods:
-                try:
-                    raw_records = uds.read_dtc_by_status_mask(mod.tx_id, mod.rx_id, 0xFF)
-                    scanned.append(mod.acronym)
-                    decoded = self.dtc_dict.decode_uds_0x59_02(mod.acronym, raw_records)
-                    all_dtcs.extend(DtcRecordOut(**asdict(d)) for d in decoded)
-                except Exception:
+            scanned: list[str] = []
+            all_dtcs: list[DtcRecordOut] = []
+            for bus in ("HS-CAN", "MS-CAN"):
+                bus_mods = [m for m in target_modules if m.bus == bus]
+                if not bus_mods:
                     continue
+                adapter.set_bus(bus)
+                for mod in bus_mods:
+                    try:
+                        raw_records = uds.read_dtc_by_status_mask(mod.tx_id, mod.rx_id, 0xFF)
+                        scanned.append(mod.acronym)
+                        decoded = self.dtc_dict.decode_uds_0x59_02(mod.acronym, raw_records)
+                        all_dtcs.extend(DtcRecordOut(**asdict(d)) for d in decoded)
+                    except Exception:
+                        continue
 
-        return DtcScanResponse(
-            scanned_modules=scanned,
-            total_count=len(all_dtcs),
-            dtcs=all_dtcs,
-        )
+            return DtcScanResponse(
+                scanned_modules=scanned,
+                total_count=len(all_dtcs),
+                dtcs=all_dtcs,
+            )
 
     def clear_dtcs(self, module_acronym: str | None = None) -> DtcClearResponse:
-        adapter, uds, profile = self._require_connected()
-        target_modules = (
-            [m for m in profile.modules if m.acronym.upper() == module_acronym.upper()]
-            if module_acronym
-            else list(profile.modules)
-        )
-        if module_acronym and not target_modules:
-            raise KeyError(f"Module {module_acronym} not found in profile {profile.id}")
+        with self._lock:
+            adapter, uds, profile = self._require_connected()
+            target_modules = (
+                [m for m in profile.modules if m.acronym.upper() == module_acronym.upper()]
+                if module_acronym
+                else list(profile.modules)
+            )
+            if module_acronym and not target_modules:
+                raise KeyError(f"Module {module_acronym} not found in profile {profile.id}")
 
-        cleared: list[str] = []
-        for bus in ("HS-CAN", "MS-CAN"):
-            bus_mods = [m for m in target_modules if m.bus == bus]
-            if not bus_mods:
-                continue
-            adapter.set_bus(bus)
-            for mod in bus_mods:
-                try:
-                    uds.clear_diagnostic_information(mod.tx_id, mod.rx_id, 0xFFFFFF)
-                    cleared.append(mod.acronym)
-                except Exception:
+            cleared: list[str] = []
+            for bus in ("HS-CAN", "MS-CAN"):
+                bus_mods = [m for m in target_modules if m.bus == bus]
+                if not bus_mods:
                     continue
+                adapter.set_bus(bus)
+                for mod in bus_mods:
+                    try:
+                        uds.clear_diagnostic_information(mod.tx_id, mod.rx_id, 0xFFFFFF)
+                        cleared.append(mod.acronym)
+                    except Exception:
+                        continue
 
-        rescan = self.scan_dtcs(module_acronym=module_acronym)
-        return DtcClearResponse(cleared_modules=cleared, remaining_dtcs=rescan.dtcs)
+            rescan = self.scan_dtcs(module_acronym=module_acronym)
+            return DtcClearResponse(cleared_modules=cleared, remaining_dtcs=rescan.dtcs)
 
     def list_live_pids(self) -> list[PidDefinitionOut]:
-        _, _, profile = self._require_connected()
-        avail_modules = {m.acronym for m in profile.modules}
-        pids = self.pid_catalog.list_pids(available_modules=avail_modules)
-        return [
-            PidDefinitionOut(
-                id=p.id,
-                name=p.name,
-                module=p.module,
-                did=f"0x{p.did:04X}",
-                unit=p.unit,
-                min_value=p.min_value,
-                max_value=p.max_value,
-                color=p.color,
-                description=p.description,
-            )
-            for p in pids
-        ]
+        with self._lock:
+            _, _, profile = self._require_connected()
+            avail_modules = {m.acronym for m in profile.modules}
+            pids = self.pid_catalog.list_pids(available_modules=avail_modules)
+            return [
+                PidDefinitionOut(
+                    id=p.id,
+                    name=p.name,
+                    module=p.module,
+                    did=f"0x{p.did:04X}",
+                    unit=p.unit,
+                    min_value=p.min_value,
+                    max_value=p.max_value,
+                    color=p.color,
+                    description=p.description,
+                )
+                for p in pids
+            ]
 
     def sample_live_data(self, pid_ids: list[str]) -> LiveDataSampleResponse:
-        adapter, uds, profile = self._require_connected()
-        now = datetime.now(timezone.utc)
-        points: list[LiveDataPointOut] = []
+        with self._lock:
+            adapter, uds, profile = self._require_connected()
+            now = datetime.now(timezone.utc)
+            points: list[LiveDataPointOut] = []
 
-        for pid_id in pid_ids:
-            pid = self.pid_catalog.get_pid(pid_id)
-            mod = profile.get_module(pid.module)
-            if mod is None:
-                continue
-            adapter.set_bus(mod.bus)
-            raw = uds.read_data_by_identifier(mod.tx_id, mod.rx_id, pid.did)
-            val = pid.decode_bytes(raw)
-            points.append(
-                LiveDataPointOut(
-                    pid_id=pid.id,
-                    module=mod.acronym,
-                    value=val,
-                    unit=pid.unit,
-                    raw_hex=raw.hex().upper(),
+            for pid_id in pid_ids:
+                pid = self.pid_catalog.get_pid(pid_id)
+                mod = profile.get_module(pid.module)
+                if mod is None:
+                    continue
+                adapter.set_bus(mod.bus)
+                raw = uds.read_data_by_identifier(mod.tx_id, mod.rx_id, pid.did)
+                val = pid.decode_bytes(raw)
+                points.append(
+                    LiveDataPointOut(
+                        pid_id=pid.id,
+                        module=mod.acronym,
+                        value=val,
+                        unit=pid.unit,
+                        raw_hex=raw.hex().upper(),
+                    )
                 )
-            )
 
-        return LiveDataSampleResponse(
-            timestamp=now.strftime("%H:%M:%S.%f")[:-3],
-            epoch_ms=int(now.timestamp() * 1000),
-            points=points,
-        )
+            return LiveDataSampleResponse(
+                timestamp=now.strftime("%H:%M:%S.%f")[:-3],
+                epoch_ms=int(now.timestamp() * 1000),
+                points=points,
+            )
 
     def list_service_procedures(self) -> list[ServiceProcedureOut]:
-        _, _, profile = self._require_connected()
-        avail_modules = {m.acronym for m in profile.modules}
-        return [
-            ServiceProcedureOut(
-                id=p.id,
-                name=p.name,
-                module=p.module,
-                kind=p.kind,
-                risk=p.risk,
-                requires_write_mode=p.requires_write_mode,
-                description=p.description,
-            )
-            for p in SERVICE_PROCEDURES
-            if p.module in avail_modules
-        ]
+        with self._lock:
+            _, _, profile = self._require_connected()
+            avail_modules = {m.acronym for m in profile.modules}
+            return [
+                ServiceProcedureOut(
+                    id=p.id,
+                    name=p.name,
+                    module=p.module,
+                    kind=p.kind,
+                    risk=p.risk,
+                    requires_write_mode=p.requires_write_mode,
+                    description=p.description,
+                )
+                for p in SERVICE_PROCEDURES
+                if p.module in avail_modules
+            ]
 
     def run_service_procedure(self, procedure_id: str) -> ServiceProcedureRunResponse:
-        adapter, uds, profile = self._require_connected()
-        proc = get_procedure(procedure_id)
-        if proc.requires_write_mode and not self.write_enabled:
-            raise PermissionError(
-                f"Procedure '{proc.name}' requires Write Mode to be unlocked in the top bar."
-            )
+        with self._lock:
+            adapter, uds, profile = self._require_connected()
+            proc = get_procedure(procedure_id)
+            if proc.requires_write_mode and not self.write_enabled:
+                raise PermissionError(
+                    f"Procedure '{proc.name}' requires Write Mode to be unlocked in the top bar."
+                )
 
-        mod = profile.get_module(proc.module)
-        if mod is None:
-            raise KeyError(f"Module {proc.module} not present in vehicle profile {profile.id}")
+            mod = profile.get_module(proc.module)
+            if mod is None:
+                raise KeyError(f"Module {proc.module} not present in vehicle profile {profile.id}")
 
-        adapter.set_bus(mod.bus)
-        if proc.kind == "reset":
-            resp = uds.ecu_reset(mod.tx_id, mod.rx_id, proc.reset_type or RESET_KEY_OFF_ON)
+            adapter.set_bus(mod.bus)
+            if proc.kind == "reset":
+                resp = uds.ecu_reset(mod.tx_id, mod.rx_id, proc.reset_type or RESET_KEY_OFF_ON)
+                return ServiceProcedureRunResponse(
+                    procedure_id=proc.id,
+                    name=proc.name,
+                    module=mod.acronym,
+                    status="passed",
+                    detail=f"{mod.acronym} completed UDS ECUReset (0x11 0x{(proc.reset_type or RESET_KEY_OFF_ON):02X}) cleanly.",
+                    raw_response_hex=resp.hex().upper(),
+                )
+
+            # RoutineControl (0x31 0x01 <RID>)
+            assert proc.routine_id is not None
+            if proc.requires_write_mode:
+                uds.diagnostic_session_control(mod.tx_id, mod.rx_id, SESSION_EXTENDED)
+            resp = uds.routine_control(mod.tx_id, mod.rx_id, proc.routine_id, sub_function=0x01)
+
+            if proc.routine_id == 0x0202 and len(resp) >= 2 and resp[0] == 0x01:
+                dtc_count = resp[1]
+                return ServiceProcedureRunResponse(
+                    procedure_id=proc.id,
+                    name=proc.name,
+                    module=mod.acronym,
+                    status="completed_with_warnings",
+                    detail=f"{mod.acronym} self-test finished with {dtc_count} DTC(s) present in fault memory.",
+                    raw_response_hex=resp.hex().upper(),
+                )
+
             return ServiceProcedureRunResponse(
                 procedure_id=proc.id,
                 name=proc.name,
                 module=mod.acronym,
                 status="passed",
-                detail=f"{mod.acronym} completed UDS ECUReset (0x11 0x{(proc.reset_type or RESET_KEY_OFF_ON):02X}) cleanly.",
+                detail=f"{proc.name} completed successfully on {mod.acronym} (RID 0x{proc.routine_id:04X}).",
                 raw_response_hex=resp.hex().upper(),
             )
-
-        # RoutineControl (0x31 0x01 <RID>)
-        assert proc.routine_id is not None
-        if proc.requires_write_mode:
-            uds.diagnostic_session_control(mod.tx_id, mod.rx_id, SESSION_EXTENDED)
-        resp = uds.routine_control(mod.tx_id, mod.rx_id, proc.routine_id, sub_function=0x01)
-
-        if proc.routine_id == 0x0202 and len(resp) >= 2 and resp[0] == 0x01:
-            dtc_count = resp[1]
-            return ServiceProcedureRunResponse(
-                procedure_id=proc.id,
-                name=proc.name,
-                module=mod.acronym,
-                status="completed_with_warnings",
-                detail=f"{mod.acronym} self-test finished with {dtc_count} DTC(s) present in fault memory.",
-                raw_response_hex=resp.hex().upper(),
-            )
-
-        return ServiceProcedureRunResponse(
-            procedure_id=proc.id,
-            name=proc.name,
-            module=mod.acronym,
-            status="passed",
-            detail=f"{proc.name} completed successfully on {mod.acronym} (RID 0x{proc.routine_id:04X}).",
-            raw_response_hex=resp.hex().upper(),
-        )
 
     # --- Automatic Full-Vehicle Master Backup ---
 
@@ -758,61 +778,68 @@ class DiagnosticSessionManager:
         )
 
     def run_master_backup(self) -> MasterBackupOut:
-        """Systematically scan all HS-CAN & MS-CAN modules and save every .abt + ZIP archive."""
-        adapter, uds, profile = self._require_connected()
-        if not self.discovered:
-            self.scan_vehicle()
+        """Systematically scan all discovered HS-CAN & MS-CAN modules and save every .abt + ZIP archive."""
+        with self._lock:
+            adapter, uds, profile = self._require_connected()
+            if not self.discovered:
+                self.scan_vehicle()
 
-        vin = self.vin or profile.sample_vin
-        payloads: list[tuple[MasterBackupModuleResult, dict[str, bytes] | None]] = []
+            target_modules = (
+                [m for m in profile.modules if m.acronym in self.discovered]
+                if self.discovered
+                else list(profile.modules)
+            )
 
-        for bus in ("HS-CAN", "MS-CAN"):
-            bus_mods = [m for m in profile.modules if m.bus == bus]
-            if not bus_mods:
-                continue
-            adapter.set_bus(bus)
-            for mod in bus_mods:
-                try:
-                    blocks: dict[str, bytes] = {}
-                    for blk in mod.asbuilt_blocks:
-                        blocks[blk.block] = uds.read_data_by_identifier(
-                            mod.tx_id, mod.rx_id, blk.did
-                        )
-                    payloads.append(
-                        (
-                            MasterBackupModuleResult(
-                                acronym=mod.acronym,
-                                name=mod.name,
-                                bus=mod.bus,
-                                status="saved",
-                                block_count=len(blocks),
-                                filename=None,
-                            ),
-                            blocks,
-                        )
-                    )
-                except Exception as exc:
-                    payloads.append(
-                        (
-                            MasterBackupModuleResult(
-                                acronym=mod.acronym,
-                                name=mod.name,
-                                bus=mod.bus,
-                                status="error",
-                                block_count=0,
-                                filename=None,
-                                error=str(exc),
-                            ),
-                            None,
-                        )
-                    )
+            vin = self.vin or profile.sample_vin
+            payloads: list[tuple[MasterBackupModuleResult, dict[str, bytes] | None]] = []
 
-        meta = self.backups.save_master_backup(
-            vin=vin,
-            vehicle_name=profile.display_name,
-            module_payloads=payloads,
-        )
-        return self._master_to_out(meta)
+            for bus in ("HS-CAN", "MS-CAN"):
+                bus_mods = [m for m in target_modules if m.bus == bus]
+                if not bus_mods:
+                    continue
+                adapter.set_bus(bus)
+                for mod in bus_mods:
+                    try:
+                        blocks: dict[str, bytes] = {}
+                        for blk in mod.asbuilt_blocks:
+                            blocks[blk.block] = uds.read_data_by_identifier(
+                                mod.tx_id, mod.rx_id, blk.did
+                            )
+                        payloads.append(
+                            (
+                                MasterBackupModuleResult(
+                                    acronym=mod.acronym,
+                                    name=mod.name,
+                                    bus=mod.bus,
+                                    status="saved",
+                                    block_count=len(blocks),
+                                    filename=None,
+                                ),
+                                blocks,
+                            )
+                        )
+                    except Exception as exc:
+                        payloads.append(
+                            (
+                                MasterBackupModuleResult(
+                                    acronym=mod.acronym,
+                                    name=mod.name,
+                                    bus=mod.bus,
+                                    status="error",
+                                    block_count=0,
+                                    filename=None,
+                                    error=str(exc),
+                                ),
+                                None,
+                            )
+                        )
+
+            meta = self.backups.save_master_backup(
+                vin=vin,
+                vehicle_name=profile.display_name,
+                module_payloads=payloads,
+            )
+            return self._master_to_out(meta)
 
     def list_master_backups(self) -> list[MasterBackupOut]:
         items = self.backups.list_master_backups(vin=self.vin)

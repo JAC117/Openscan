@@ -95,6 +95,12 @@ class TransportAdapter(ABC):
     def send_isotp(self, tx_id: int, rx_id: int, payload: bytes, timeout: float = 2.0) -> bytes:
         """Send a UDS payload over ISO-TP and return the reassembled UDS response."""
 
+    def receive_isotp(self, tx_id: int, rx_id: int, timeout: float = 5.0) -> bytes:
+        """Wait for a subsequent ISO-TP UDS response frame (e.g. after NRC 0x78 ResponsePending)."""
+        raise TimeoutError(
+            f"Timed out waiting for deferred UDS response from 0x{rx_id:03X} (tx 0x{tx_id:03X})"
+        )
+
     @abstractmethod
     def info(self) -> dict[str, str]:
         """Return adapter metadata (name, firmware, capabilities)."""

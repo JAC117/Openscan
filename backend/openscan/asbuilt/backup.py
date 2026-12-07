@@ -162,9 +162,9 @@ class BackupManager:
         """Load and parse a stored backup by its backup_id ('VIN/filename.abt')."""
         resolved = (self.root_dir / backup_id).resolve()
         root_resolved = self.root_dir.resolve()
-        if not str(resolved).startswith(str(root_resolved)):
+        if resolved == root_resolved or not resolved.is_relative_to(root_resolved):
             raise ValueError("Invalid backup path")
-        if not resolved.exists():
+        if not resolved.exists() or not resolved.is_file():
             raise FileNotFoundError(f"Backup not found: {backup_id}")
         return parse_abt(resolved.read_text(encoding="utf-8"))
 
@@ -281,7 +281,7 @@ class BackupManager:
         """Return (zip_filename, raw_bytes) for a stored Master Backup."""
         resolved_dir = (self.root_dir / master_id).resolve()
         root_resolved = self.root_dir.resolve()
-        if not str(resolved_dir).startswith(str(root_resolved)):
+        if resolved_dir == root_resolved or not resolved_dir.is_relative_to(root_resolved):
             raise ValueError("Invalid master backup path")
         manifest = resolved_dir / "manifest.json"
         if not manifest.exists():
