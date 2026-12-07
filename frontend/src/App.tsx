@@ -205,9 +205,20 @@ export function App() {
       setBusy(true);
       const scan = await api.scanVehicle();
       setModules(scan.modules);
+      setLiveByModule({});
+      setStagedByModule({});
       const status = await api.getConnection();
       setConnection(status);
-      showToast("info", `Rescan complete: ${scan.modules.length} modules online.`);
+      const nextAcronym =
+        selectedAcronym && scan.modules.some((m) => m.acronym === selectedAcronym)
+          ? selectedAcronym
+          : scan.modules[0]?.acronym ?? null;
+      if (nextAcronym) {
+        await loadModule(nextAcronym);
+      } else {
+        setActiveModule(null);
+      }
+      showToast("info", `Rescan complete: ${scan.modules.length} modules online (VIN ${scan.vin}).`);
     } catch (err) {
       showToast("error", err instanceof Error ? err.message : "Rescan failed");
     } finally {

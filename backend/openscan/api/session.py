@@ -26,7 +26,13 @@ from ..asbuilt.checksum import (
     parse_hex_string,
 )
 from ..asbuilt.formats import diff_asbuilt, parse_asbuilt_auto, serialize_abt
-from ..database.loader import ModuleDefinition, VehicleDatabase, VehicleProfile
+from ..database.ford_modules import DID_ASBUILT_MANIFEST, STANDARD_FORD_MODULES
+from ..database.loader import (
+    AsBuiltBlockDefinition,
+    ModuleDefinition,
+    VehicleDatabase,
+    VehicleProfile,
+)
 from ..diagnostics.dtc import DtcDictionary
 from ..diagnostics.pids import PidCatalog
 from ..diagnostics.procedures import SERVICE_PROCEDURES, get_procedure
@@ -274,6 +280,40 @@ class DiagnosticSessionManager:
                 continue
         return None
 
+    def _read_dynamic_block_defs(
+        self, uds: UdsClient, tx_id: int, rx_id: int, fallback: list[AsBuiltBlockDefinition]
+    ) -> list[AsBuiltBlockDefinition]:
+        """Read optional paged As-Built block manifest (DID 0xF1F0+) if advertised by ECU."""
+        entries: list[str] = []
+        for page in range(16):
+            try:
+                raw = uds.read_data_by_identifier(tx_id, rx_id, DID_ASBUILT_MANIFEST + page)
+                text = raw.decode("ascii", errors="ignore").strip()
+                if not text:
+                    break
+                entries.extend(part for part in text.split(",") if ":" in part)
+            except Exception:
+                break
+
+        if not entries:
+            return fallback
+
+        fallback_desc = {b.block.upper(): b.description for b in fallback}
+        dynamic: list[AsBuiltBlockDefinition] = []
+        for entry in entries:
+            lbl, did_hex = entry.split(":", 1)
+            upper = lbl.strip().upper()
+            dynamic.append(
+                AsBuiltBlockDefinition(
+                    block=upper,
+                    did=int(did_hex.strip(), 16),
+                    data_length=0,  # determined dynamically on live read
+                    default_bytes=b"",
+                    description=fallback_desc.get(upper, "As-Built Block"),
+                )
+            )
+        return dynamic
+
     def scan_vehicle(self) -> ScanResponse:
         with self._lock:
             adapter, uds = self._require_adapter()
@@ -281,23 +321,41 @@ class DiagnosticSessionManager:
 
             # 1. Auto-detect VIN directly from the connected vehicle
             detected_vin = self._probe_vin(adapter, uds)
-            profile = self.active_profile
+            base_profile = self.active_profile
             if detected_vin:
                 matched = self.db.match_profile_by_vin(detected_vin)
                 if matched is not None:
-                    profile = matched
+                    base_profile = matched
 
-            if profile is None:
+            if base_profile is None:
                 profiles = self.db.list_profiles()
                 if not profiles:
                     raise RuntimeError("No vehicle profiles available in database")
-                profile = profiles[0]
+                base_profile = profiles[0]
 
-            self.active_profile = profile
+            # Build candidate module list: matched profile modules + all standard Ford CAN IDs
+            candidates_by_tx: dict[int, ModuleDefinition] = {
+                m.tx_id: m for m in base_profile.modules
+            }
+            for tx_id, (acronym, full_name, bus_name) in STANDARD_FORD_MODULES.items():
+                if tx_id not in candidates_by_tx:
+                    candidates_by_tx[tx_id] = ModuleDefinition(
+                        acronym=acronym,
+                        name=full_name,
+                        bus=bus_name,
+                        tx_id=tx_id,
+                        rx_id=tx_id + 0x08,
+                        part_number="UNKNOWN",
+                        strategy="UNKNOWN",
+                        asbuilt_blocks=[],
+                        parameters=[],
+                    )
 
-            # 2. Scan all HS-CAN & MS-CAN modules in the auto-detected profile
+            active_modules: list[ModuleDefinition] = []
+
+            # 2. Scan all HS-CAN & MS-CAN candidate modules
             for bus in ("HS-CAN", "MS-CAN"):
-                bus_modules = [m for m in profile.modules if m.bus == bus]
+                bus_modules = [m for m in candidates_by_tx.values() if m.bus == bus]
                 if not bus_modules:
                     continue
                 adapter.set_bus(bus)
@@ -308,26 +366,54 @@ class DiagnosticSessionManager:
                         if detected_vin is None:
                             vin_raw = uds.read_data_by_identifier(mod.tx_id, mod.rx_id, DID_VIN)
                             detected_vin = vin_raw.decode("ascii", errors="ignore").strip("\x00 ")
-                        disc = DiscoveredModule(
+
+                        block_defs = self._read_dynamic_block_defs(
+                            uds, mod.tx_id, mod.rx_id, mod.asbuilt_blocks
+                        )
+                        part_str = part_raw.decode("ascii", errors="ignore").strip("\x00 ")
+                        strat_str = strat_raw.decode("ascii", errors="ignore").strip("\x00 ")
+                        resolved_mod = ModuleDefinition(
                             acronym=mod.acronym,
                             name=mod.name,
                             bus=mod.bus,
-                            tx_id=f"0x{mod.tx_id:03X}",
-                            rx_id=f"0x{mod.rx_id:03X}",
-                            part_number=part_raw.decode("ascii", errors="ignore").strip("\x00 "),
-                            strategy=strat_raw.decode("ascii", errors="ignore").strip("\x00 "),
-                            block_count=len(mod.asbuilt_blocks),
-                            parameter_count=len(mod.parameters),
+                            tx_id=mod.tx_id,
+                            rx_id=mod.rx_id,
+                            part_number=part_str,
+                            strategy=strat_str,
+                            asbuilt_blocks=block_defs,
+                            parameters=mod.parameters,
                         )
-                        self.discovered[mod.acronym] = disc
+                        active_modules.append(resolved_mod)
+                        disc = DiscoveredModule(
+                            acronym=resolved_mod.acronym,
+                            name=resolved_mod.name,
+                            bus=resolved_mod.bus,
+                            tx_id=f"0x{resolved_mod.tx_id:03X}",
+                            rx_id=f"0x{resolved_mod.rx_id:03X}",
+                            part_number=part_str,
+                            strategy=strat_str,
+                            block_count=len(resolved_mod.asbuilt_blocks),
+                            parameter_count=len(resolved_mod.parameters),
+                        )
+                        self.discovered[resolved_mod.acronym] = disc
                     except Exception:
                         continue
 
-            self.vin = detected_vin or profile.sample_vin
+            self.vin = detected_vin or base_profile.sample_vin
+            self.active_profile = VehicleProfile(
+                id=base_profile.id,
+                make=base_profile.make,
+                model=base_profile.model,
+                years=base_profile.years,
+                platform=base_profile.platform,
+                sample_vin=self.vin,
+                description=base_profile.description,
+                modules=active_modules if active_modules else base_profile.modules,
+            )
             return ScanResponse(
                 vin=self.vin,
-                profile_id=profile.id,
-                vehicle_name=profile.display_name,
+                profile_id=self.active_profile.id,
+                vehicle_name=self.active_profile.display_name,
                 modules=list(self.discovered.values()),
             )
 
@@ -348,7 +434,7 @@ class DiagnosticSessionManager:
         decoded: list[DecodedParameter] = []
         for param in mod.parameters:
             blk_bytes = block_map.get(param.block)
-            if blk_bytes is None:
+            if blk_bytes is None or param.byte_index >= len(blk_bytes):
                 continue
             val = decode_parameter(blk_bytes, param.byte_index, param.mask)
             matched_label = f"Custom (0x{val:X})"
@@ -422,7 +508,7 @@ class DiagnosticSessionManager:
             if blk_def is None:
                 raise ValueError(f"Unknown block {upper} for module {mod.acronym}")
             raw = parse_hex_string(hex_val)
-            if len(raw) != blk_def.data_length:
+            if blk_def.data_length > 0 and len(raw) != blk_def.data_length:
                 raise ValueError(
                     f"Block {upper} requires {blk_def.data_length} data bytes, got {len(raw)}"
                 )

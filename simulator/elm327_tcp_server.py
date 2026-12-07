@@ -9,11 +9,13 @@ import threading
 from typing import Any
 import zipfile
 
+from openscan.asbuilt.checksum import parse_block_label
 from openscan.asbuilt.formats import parse_asbuilt_auto
-from openscan.database.loader import VehicleDatabase
+from openscan.database.ford_modules import DID_ASBUILT_MANIFEST, STANDARD_FORD_MODULES
+from openscan.database.loader import AsBuiltBlockDefinition, ModuleDefinition, VehicleDatabase
 from openscan.protocols.isotp import FlowControlFrame, IsoTpReassembler, segment_isotp
 from openscan.protocols.uds import DID_VIN
-from simulator.virtual_ford import VirtualFordAdapter
+from simulator.virtual_ford import VirtualFordAdapter, _SimulatedEcu
 
 
 class _ClientState:
@@ -126,20 +128,86 @@ class Elm327TcpSimulatorServer:
         parsed = parse_asbuilt_auto(text, filename=filename)
         valid_cs = sum(1 for b in parsed.blocks if b.checksum_valid)
 
-        block_index: dict[str, tuple[Any, int, int]] = {}
-        for bus_map in self.virtual._ecus_by_bus.values():
-            for ecu in bus_map.values():
-                for blk in ecu.definition.asbuilt_blocks:
-                    block_index[blk.block.upper()] = (ecu, blk.did, blk.data_length)
+        # Group uploaded blocks by 12-bit CAN module TX ID (e.g. 0x726, 0x716, 0x6F0)
+        by_mod_id: dict[int, list[Any]] = {}
+        for rec in parsed.blocks:
+            addr = parse_block_label(rec.label)
+            by_mod_id.setdefault(addr.module_id, []).append(rec)
 
         applied_blocks = 0
-        for rec in parsed.blocks:
-            hit = block_index.get(rec.label.upper())
-            if hit is not None:
-                ecu, did, expected_len = hit
-                if len(rec.data) == expected_len:
-                    ecu.dids[did] = rec.data
-                    applied_blocks += 1
+        for tx_id, records in by_mod_id.items():
+            # Find existing ECU across HS-CAN / MS-CAN, or dynamically create one
+            ecu: _SimulatedEcu | None = None
+            for bus_name in ("HS-CAN", "MS-CAN"):
+                if tx_id in self.virtual._ecus_by_bus[bus_name]:
+                    ecu = self.virtual._ecus_by_bus[bus_name][tx_id]
+                    break
+
+            if ecu is None:
+                acronym, full_name, bus_name = STANDARD_FORD_MODULES.get(
+                    tx_id, (f"M{tx_id:03X}", f"Module 0x{tx_id:03X}", "HS-CAN")
+                )
+                mod_def = ModuleDefinition(
+                    acronym=acronym,
+                    name=full_name,
+                    bus=bus_name,
+                    tx_id=tx_id,
+                    rx_id=tx_id + 0x08,
+                    part_number=f"SIM-{acronym}-UPLOADED",
+                    strategy="UPLOADED-ABT",
+                    asbuilt_blocks=[],
+                    parameters=[],
+                )
+                ecu = _SimulatedEcu(definition=mod_def, vin=self.active_vin)
+                self.virtual._ecus_by_bus[bus_name][tx_id] = ecu
+
+            # Preserve existing DID mapping for known blocks, assign 0xDF00+ for new blocks
+            existing_did_by_label = {
+                b.block.upper(): b.did for b in ecu.definition.asbuilt_blocks
+            }
+            next_dyn_did = 0xDF00
+            new_block_defs: list[AsBuiltBlockDefinition] = []
+            manifest_entries: list[str] = []
+
+            for rec in records:
+                upper_lbl = rec.label.upper()
+                did = existing_did_by_label.get(upper_lbl)
+                if did is None:
+                    while did is None or did in ecu.dids:
+                        did = next_dyn_did
+                        next_dyn_did += 1
+                ecu.dids[did] = rec.data
+                new_block_defs.append(
+                    AsBuiltBlockDefinition(
+                        block=upper_lbl,
+                        did=did,
+                        data_length=len(rec.data),
+                        default_bytes=rec.data,
+                        description=f"Loaded from {filename}",
+                    )
+                )
+                manifest_entries.append(f"{upper_lbl}:{did:04X}")
+                applied_blocks += 1
+
+            # Update module's block list and store compact manifest at DID 0xF1F0
+            ecu.definition = ModuleDefinition(
+                acronym=ecu.definition.acronym,
+                name=ecu.definition.name,
+                bus=ecu.definition.bus,
+                tx_id=ecu.definition.tx_id,
+                rx_id=ecu.definition.rx_id,
+                part_number=ecu.definition.part_number,
+                strategy=ecu.definition.strategy,
+                asbuilt_blocks=new_block_defs,
+                parameters=ecu.definition.parameters,
+            )
+            # Clear any stale manifest pages and store paged manifest at DID 0xF1F0+
+            for p in range(16):
+                ecu.dids.pop(DID_ASBUILT_MANIFEST + p, None)
+            page_size = 180
+            for page_idx in range(0, len(manifest_entries), page_size):
+                chunk = manifest_entries[page_idx : page_idx + page_size]
+                ecu.dids[DID_ASBUILT_MANIFEST + (page_idx // page_size)] = ",".join(chunk).encode("ascii")
 
         if parsed.vin and len(parsed.vin) >= 11:
             self.custom_vin = parsed.vin

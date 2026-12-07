@@ -76,3 +76,32 @@ def test_simulator_live_vehicle_switch_and_file_upload() -> None:
                 adapter2.disconnect()
     finally:
         server.stop()
+
+
+def test_uploaded_custom_modules_visible_in_openscan_app(tmp_path) -> None:
+    """Uploading real car .abt dumps (e.g. GWM 0x716, AWD 0x703) makes them discoverable & readable in Openscan."""
+    from openscan.api.app import create_app
+
+    server = Elm327TcpSimulatorServer(profile_id="ford_f150_2015_2020", host="127.0.0.1", port=0)
+    server.start()
+    try:
+        # Upload a real-world AWD .abt (3-digit block 703-162-01) and GWM .abt into simulator
+        awd_abt = ";Block 1\r\n703Q2G1000000000050\r\n703Q3G1310000000073\r\n"
+        res = server.load_uploaded_file("MNARXXMAWRSR38573_AWD_20260604_160705.abt", awd_abt.encode("utf-8"))
+        assert res["applied_blocks"] == 2
+
+        main_app = create_app(backup_dir=tmp_path / "backups")
+        with TestClient(main_app) as client:
+            client.post("/api/v1/connection/connect", json={"adapter_type": "elm327", "port": server.url})
+            scan = client.post("/api/v1/vehicle/scan").json()
+            assert scan["vin"] == "MNARXXMAWRSR38573"
+            acronyms = {m["acronym"] for m in scan["modules"]}
+            assert "AWD" in acronyms
+
+            awd = client.get("/api/v1/modules/AWD/asbuilt").json()
+            labels = [b["block"] for b in awd["blocks"]]
+            assert labels == ["703-162-01", "703-163-01"]
+            assert awd["blocks"][1]["data_hex"] == "3100000000"
+    finally:
+        server.stop()
+
