@@ -33,7 +33,7 @@ def list_socketcan_interfaces() -> list[str]:
 
 
 class SocketCanAdapter(TransportAdapter):
-    """Linux SocketCAN adapter pairing raw CAN frames with OpenFORScan ISO-TP."""
+    """Linux SocketCAN adapter pairing raw CAN frames with Openscan ISO-TP."""
 
     adapter_type = "socketcan"
 
@@ -45,7 +45,7 @@ class SocketCanAdapter(TransportAdapter):
     def connect(self) -> None:
         if can is None:
             raise RuntimeError(
-                "python-can is not installed. Install with: pip install 'openforscan[socketcan]'"
+                "python-can is not installed. Install with: pip install 'openscan[socketcan]'"
             )
         self._bus = can.interface.Bus(channel=self.channel, interface="socketcan")
         self._connected = True

@@ -88,7 +88,7 @@ class VehicleProfile:
 
 def default_database_dir() -> Path:
     """Resolve the repository's database/ directory."""
-    # .../backend/openforscan/database/loader.py -> .../database
+    # .../backend/openscan/database/loader.py -> .../database
     return Path(__file__).resolve().parents[3] / "database"
 
 

@@ -2,10 +2,10 @@
 
 import pytest
 
-from openforscan.adapters.virtual_ford import VirtualFordAdapter
-from openforscan.database.loader import VehicleDatabase
-from openforscan.protocols.isotp import IsoTpReassembler, segment_isotp
-from openforscan.protocols.uds import (
+from openscan.adapters.virtual_ford import VirtualFordAdapter
+from openscan.database.loader import VehicleDatabase
+from openscan.protocols.isotp import IsoTpReassembler, segment_isotp
+from openscan.protocols.uds import (
     DID_VIN,
     RESET_KEY_OFF_ON,
     SESSION_EXTENDED,

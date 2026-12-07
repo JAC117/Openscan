@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { AlertTriangle, CheckCircle2, Search, Sliders } from "lucide-react";
-import type { DecodedParameter } from "../types/openforscan";
+import type { DecodedParameter } from "../types/openscan";
 import { decodeBitfield, encodeBitfield } from "../utils/asbuilt";
 
 interface PlainEnglishEditorProps {

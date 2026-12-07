@@ -4,8 +4,8 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from openforscan.api.app import create_app
-from openforscan.diagnostics.dtc import decode_dtc_bytes, encode_dtc_code
+from openscan.api.app import create_app
+from openscan.diagnostics.dtc import decode_dtc_bytes, encode_dtc_code
 
 
 def test_iso14229_dtc_encode_decode_roundtrip() -> None:

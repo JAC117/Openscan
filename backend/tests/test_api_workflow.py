@@ -1,10 +1,10 @@
-"""End-to-end FastAPI integration tests for OpenFORScan As-Built workflow."""
+"""End-to-end FastAPI integration tests for Openscan As-Built workflow."""
 
 from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from openforscan.api.app import create_app
+from openscan.api.app import create_app
 
 
 def test_full_asbuilt_workflow_with_safety_and_backup(tmp_path: Path) -> None:

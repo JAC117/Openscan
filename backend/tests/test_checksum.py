@@ -2,7 +2,7 @@
 
 import pytest
 
-from openforscan.asbuilt.checksum import (
+from openscan.asbuilt.checksum import (
     append_checksum,
     calculate_checksum,
     calculate_checksum_for_label,

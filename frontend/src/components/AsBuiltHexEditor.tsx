@@ -1,5 +1,5 @@
 import { CheckCircle2, RotateCcw } from "lucide-react";
-import type { AsBuiltBlock } from "../types/openforscan";
+import type { AsBuiltBlock } from "../types/openscan";
 import { calculateFordChecksum, formatAsBuiltGroups } from "../utils/asbuilt";
 
 interface AsBuiltHexEditorProps {

@@ -1,4 +1,4 @@
-"""Pydantic v2 API schemas for OpenFORScan REST and WebSocket endpoints."""
+"""Pydantic v2 API schemas for Openscan REST and WebSocket endpoints."""
 
 from __future__ import annotations
 

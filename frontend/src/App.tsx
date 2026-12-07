@@ -29,7 +29,7 @@ import type {
   ConnectionStatus,
   DiscoveredModule,
   ModuleAsBuilt,
-} from "./types/openforscan";
+} from "./types/openscan";
 
 type EditorTab = "plain" | "hex";
 type WorkspaceMode = "asbuilt" | "dtcs" | "livedata" | "procedures";

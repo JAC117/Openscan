@@ -13,7 +13,7 @@ import type {
   ScanResponse,
   ServiceProcedure,
   ServiceProcedureRunResponse,
-} from "../types/openforscan";
+} from "../types/openscan";
 
 async function apiFetch<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {

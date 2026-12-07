@@ -2,7 +2,7 @@
 
 import pytest
 
-from openforscan.asbuilt.bitfield import decode_parameter, encode_parameter
+from openscan.asbuilt.bitfield import decode_parameter, encode_parameter
 
 
 def test_low_and_high_nibble_preservation() -> None:

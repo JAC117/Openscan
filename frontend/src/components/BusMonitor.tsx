@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ChevronDown, ChevronUp, Pause, Play, Radio, Trash2 } from "lucide-react";
-import type { BusFrameEvent } from "../types/openforscan";
+import type { BusFrameEvent } from "../types/openscan";
 
 interface BusMonitorProps {
   frames: BusFrameEvent[];

@@ -1,7 +1,7 @@
 """Validate all community YAML vehicle profiles against JSON Schema and semantic rules."""
 
-from openforscan.asbuilt.bitfield import decode_parameter
-from openforscan.database.loader import VehicleDatabase
+from openscan.asbuilt.bitfield import decode_parameter
+from openscan.database.loader import VehicleDatabase
 
 
 def test_all_community_yaml_profiles_valid() -> None:

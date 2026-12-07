@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://openforscan.org/schemas/vehicle_profile.schema.json",
-  "title": "OpenFORScan Vehicle Profile",
+  "$id": "https://openscan.org/schemas/vehicle_profile.schema.json",
+  "title": "Openscan Vehicle Profile",
   "type": "object",
   "required": ["vehicle", "modules"],
   "additionalProperties": false,

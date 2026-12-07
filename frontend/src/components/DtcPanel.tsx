@@ -8,7 +8,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { api } from "../api/client";
-import type { DtcRecord } from "../types/openforscan";
+import type { DtcRecord } from "../types/openscan";
 
 interface DtcPanelProps {
   onNotify: (kind: "info" | "success" | "error", text: string) => void;

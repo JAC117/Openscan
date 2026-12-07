@@ -30,7 +30,7 @@ class BackupManager:
     """Manages timestamped .abt backups on disk."""
 
     def __init__(self, root_dir: Path | None = None) -> None:
-        self.root_dir = root_dir or (Path.home() / ".openforscan" / "backups")
+        self.root_dir = root_dir or (Path.home() / ".openscan" / "backups")
 
     @staticmethod
     def _sanitize(token: str) -> str:

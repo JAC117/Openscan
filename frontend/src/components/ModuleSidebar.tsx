@@ -1,5 +1,5 @@
 import { CircuitBoard } from "lucide-react";
-import type { DiscoveredModule } from "../types/openforscan";
+import type { DiscoveredModule } from "../types/openscan";
 
 interface ModuleSidebarProps {
   modules: DiscoveredModule[];

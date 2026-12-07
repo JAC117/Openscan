@@ -8,7 +8,7 @@ import {
   ShieldCheck,
   Unlock,
 } from "lucide-react";
-import type { AdapterOption, ConnectionStatus } from "../types/openforscan";
+import type { AdapterOption, ConnectionStatus } from "../types/openscan";
 
 interface ConnectionBarProps {
   adapters: AdapterOption[];
@@ -44,7 +44,7 @@ export function ConnectionBar({
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-base font-semibold tracking-tight text-slate-100">
-                OpenFORScan
+                Openscan
               </h1>
               <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-mono font-medium text-sky-300 border border-sky-500/25">
                 v0.1.0 MIT

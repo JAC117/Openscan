@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { AlertTriangle, CheckCircle2, ShieldAlert, X } from "lucide-react";
-import type { AsBuiltPreviewResponse } from "../types/openforscan";
+import type { AsBuiltPreviewResponse } from "../types/openscan";
 
 interface WriteConfirmModalProps {
   preview: AsBuiltPreviewResponse;

@@ -1,4 +1,4 @@
-"""FastAPI application and WebSocket endpoints for OpenFORScan."""
+"""FastAPI application and WebSocket endpoints for Openscan."""
 
 from __future__ import annotations
 
@@ -45,7 +45,7 @@ def create_app(backup_dir: Path | None = None) -> FastAPI:
         session.disconnect()
 
     app = FastAPI(
-        title="OpenFORScan API",
+        title="Openscan API",
         version="0.1.0",
         description="Open-source Ford/Lincoln/Mazda As-Built & UDS Diagnostics API",
         lifespan=lifespan,

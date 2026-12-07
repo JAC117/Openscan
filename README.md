@@ -1,8 +1,8 @@
-# OpenFORScan
+# Openscan
 
 An open-source, cross-platform Ford, Lincoln, and Mazda automotive diagnostics and **As-Built configuration** platform targeting modern CAN-based vehicles (2008+, HS-CAN 500 kbps & MS-CAN 125 kbps, ISO 15765-2/4 ISO-TP + ISO 14229 UDS).
 
-> **Safety Warning**: Writing modified As-Built data to a vehicle's Electronic Control Units (ECUs) can alter safety-critical systems or cause module faults if done improperly. OpenFORScan enforces **Read-Only Mode** by default for hardware adapters, automatic pre-write `.abt` backups, Ford checksum verification, and diff confirmation before every UDS `0x2E` write. Always keep a verified factory backup.
+> **Safety Warning**: Writing modified As-Built data to a vehicle's Electronic Control Units (ECUs) can alter safety-critical systems or cause module faults if done improperly. Openscan enforces **Read-Only Mode** by default for hardware adapters, automatic pre-write `.abt` backups, Ford checksum verification, and diff confirmation before every UDS `0x2E` write. Always keep a verified factory backup.
 
 ## Features
 
@@ -21,7 +21,7 @@ An open-source, cross-platform Ford, Lincoln, and Mazda automotive diagnostics a
   - KOEO on-demand self-tests, Battery Monitoring System (BMS) reset (protected by Write Mode), and clean ECU soft/hard resets.
 - **Backup, Compare & Restore**:
   - Import and compare both **FORScan `.abt`** text backups and **Motorcraft `.ab`** XML files.
-  - Mandatory automatic timestamped `.abt` backups to `~/.openforscan/backups/<VIN>/` before every write.
+  - Mandatory automatic timestamped `.abt` backups to `~/.openscan/backups/<VIN>/` before every write.
 - **Live CAN / UDS Bus Monitor**:
   - Real-time WebSocket stream of raw CAN frames and decoded UDS services (`0x10`, `0x11`, `0x14`, `0x19`, `0x22`, `0x2E`, `0x31`, `0x3E`, `0x7F`).
 
@@ -33,7 +33,7 @@ cd backend
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -e ".[dev]"
-uvicorn openforscan.api.app:app --reload --port 8000
+uvicorn openscan.api.app:app --reload --port 8000
 ```
 
 ### 2. Frontend (Node.js 22+)

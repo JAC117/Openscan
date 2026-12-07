@@ -1,7 +1,7 @@
 """Unit tests for .abt text and Motorcraft .ab XML parsers, serializers, and diffing."""
 
-from openforscan.asbuilt.checksum import append_checksum
-from openforscan.asbuilt.formats import (
+from openscan.asbuilt.checksum import append_checksum
+from openscan.asbuilt.formats import (
     diff_asbuilt,
     parse_ab_xml,
     parse_abt,

@@ -112,7 +112,7 @@ def serialize_abt(
     module_acronym: str | None = None,
 ) -> str:
     """Serialize module As-Built data (without checksums) to FORScan .abt format."""
-    lines: list[str] = [";OpenFORScan As-Built Backup"]
+    lines: list[str] = [";Openscan As-Built Backup"]
     if vin:
         lines.append(f";VIN: {vin}")
     if module_acronym:

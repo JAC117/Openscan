@@ -3,7 +3,7 @@ requires = ["setuptools>=68.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "openforscan"
+name = "openscan"
 version = "0.1.0"
 description = "Open-source Ford, Lincoln, and Mazda automotive diagnostics and As-Built configuration engine."
 requires-python = ">=3.12"
@@ -27,7 +27,7 @@ dev = [
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["openforscan*"]
+include = ["openscan*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Download, FileCode2, History, Upload, X } from "lucide-react";
 import { api } from "../api/client";
-import type { BackupMetadata, ParseFileResponse } from "../types/openforscan";
+import type { BackupMetadata, ParseFileResponse } from "../types/openscan";
 
 interface BackupCompareModalProps {
   moduleAcronym: string;

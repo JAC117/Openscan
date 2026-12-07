@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2, Lock, Play, Wrench } from "lucide-react";
 import { api } from "../api/client";
-import type { ServiceProcedure, ServiceProcedureRunResponse } from "../types/openforscan";
+import type { ServiceProcedure, ServiceProcedureRunResponse } from "../types/openscan";
 
 interface ServiceProceduresPanelProps {
   writeEnabled: boolean;

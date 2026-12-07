@@ -26,7 +26,7 @@ FrameListener = Callable[[BusFrameEvent], None]
 
 
 class TransportAdapter(ABC):
-    """Base interface for all OpenFORScan hardware and virtual CAN adapters."""
+    """Base interface for all Openscan hardware and virtual CAN adapters."""
 
     adapter_type: str = "base"
 

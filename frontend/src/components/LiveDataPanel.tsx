@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Activity, Download, Pause, Play, Trash2 } from "lucide-react";
 import { api } from "../api/client";
-import type { PidDefinition } from "../types/openforscan";
+import type { PidDefinition } from "../types/openscan";
 
 interface LiveDataPanelProps {
   vin: string | null;
@@ -96,7 +96,7 @@ export function LiveDataPanel({ vin, onNotify }: LiveDataPanelProps) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `openforscan_livedata_${vin ?? "vehicle"}.csv`;
+    a.download = `openscan_livedata_${vin ?? "vehicle"}.csv`;
     a.click();
     URL.revokeObjectURL(url);
     onNotify("success", `Exported ${samples.length} telemetry samples to CSV.`);

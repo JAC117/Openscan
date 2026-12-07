@@ -277,6 +277,6 @@ class VirtualFordAdapter(TransportAdapter):
         return {
             "type": self.adapter_type,
             "name": f"Virtual {self.profile.display_name} Simulator",
-            "firmware": "OpenFORScan Virtual CAN v2.0 (HS/MS-CAN + DTC/PID/Routine)",
+            "firmware": "Openscan Virtual CAN v2.0 (HS/MS-CAN + DTC/PID/Routine)",
             "profile_id": self.profile.id,
         }

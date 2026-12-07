@@ -61,7 +61,7 @@ from .models import (
 
 
 class DiagnosticSessionManager:
-    """Stateful orchestrator for an active OpenFORScan diagnostic session."""
+    """Stateful orchestrator for an active Openscan diagnostic session."""
 
     def __init__(
         self,
@@ -406,7 +406,7 @@ class DiagnosticSessionManager:
         adapter, uds, profile = self._require_connected()
         if not self.write_enabled:
             raise PermissionError(
-                "ECU Write blocked: OpenFORScan is currently in Read-Only Mode. "
+                "ECU Write blocked: Openscan is currently in Read-Only Mode. "
                 "Explicitly unlock Write Mode before committing changes."
             )
 
