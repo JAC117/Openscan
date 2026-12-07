@@ -143,14 +143,39 @@ export function BackupCompareModal({
           {parsed && (
             <div className="rounded-xl border border-slate-800 bg-slate-950/80 p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="text-xs text-slate-300">
-                  Parsed <strong>{parsed.blocks.length}</strong> block(s) from{" "}
-                  <code className="text-sky-300">.{parsed.file_format}</code>
-                  {parsed.vin && (
-                    <span className="ml-2 text-slate-400">
-                      VIN: <code className="text-slate-200">{parsed.vin}</code>
-                    </span>
-                  )}
+                <div className="space-y-1 text-xs text-slate-300">
+                  <div>
+                    Parsed <strong>{parsed.blocks.length}</strong> block(s) from{" "}
+                    <code className="text-sky-300">.{parsed.file_format}</code>
+                    {parsed.vin && (
+                      <span className="ml-2 text-slate-400">
+                        VIN: <code className="text-slate-200">{parsed.vin}</code>
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
+                    {(() => {
+                      const validCount = parsed.blocks.filter((b) => b.checksum_valid).length;
+                      const allValid = validCount === parsed.blocks.length;
+                      return (
+                        <span
+                          className={`rounded px-1.5 py-0.5 border ${
+                            allValid
+                              ? "bg-emerald-500/10 text-emerald-300 border-emerald-500/25"
+                              : "bg-rose-500/10 text-rose-300 border-rose-500/30"
+                          }`}
+                        >
+                          Checksums: {validCount}/{parsed.blocks.length} valid
+                        </span>
+                      );
+                    })()}
+                    {parsed.blocks.length > 0 && (
+                      <span className="text-slate-500">
+                        Range: {parsed.blocks[0].label} →{" "}
+                        {parsed.blocks[parsed.blocks.length - 1].label}
+                      </span>
+                    )}
+                  </div>
                 </div>
                 <button
                   onClick={handleStageParsed}

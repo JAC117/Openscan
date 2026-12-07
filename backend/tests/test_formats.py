@@ -57,3 +57,33 @@ def test_diff_asbuilt() -> None:
     assert len(diffs) == 1
     assert diffs[0].label == "726-27-01"
     assert diffs[0].changed_byte_indices == [1]
+
+
+def test_forscan_g_prefix_real_world_abt() -> None:
+    """Verify FORScan 2.3.x+ G-prefix high-nibble encoding, BCD checksums, CRLF, and BOM."""
+    sample = (
+        "\ufeff;Block 1\r\n"
+        "726G1G1010101000133\r\n"
+        ";Block 3\r\n"
+        "726G3G10132\r\n"
+        ";Block 10\r\n"
+        "726GAG1020100002364\r\n"
+        ";Block 16\r\n"
+        "726H0G1C110411060C6\r\n"
+        ";Block 96\r\n"
+        "726M0G100C4\r\n"
+    )
+    parsed = parse_asbuilt_auto(sample, filename="MNARXXMAWRPM_BdyCM_20260608_194322.abt")
+    assert parsed.file_format == "abt"
+    assert parsed.vin == "MNARXXMAWRPM"
+    assert [b.label for b in parsed.blocks] == [
+        "726-01-01",
+        "726-03-01",
+        "726-10-01",
+        "726-16-01",
+        "726-96-01",
+    ]
+    assert all(b.checksum_valid for b in parsed.blocks)
+    assert parsed.blocks[1].data == bytes.fromhex("01")
+    assert parsed.blocks[4].data == bytes.fromhex("00")
+

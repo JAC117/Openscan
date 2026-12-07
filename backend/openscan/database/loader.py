@@ -79,9 +79,14 @@ class VehicleProfile:
         return f"{self.make} {self.model} ({year_str})"
 
     def get_module(self, acronym: str) -> ModuleDefinition | None:
+        aliases = {
+            "BDYCM": "BCM",
+            "GEM": "BCM",
+        }
         upper = acronym.upper()
+        normalized = aliases.get(upper, upper)
         for mod in self.modules:
-            if mod.acronym.upper() == upper:
+            if mod.acronym.upper() in (upper, normalized):
                 return mod
         return None
 
