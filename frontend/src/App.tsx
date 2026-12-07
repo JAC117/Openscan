@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Code2,
   FileCode2,
+  HardDriveDownload,
   RotateCcw,
   Save,
   Sliders,
@@ -18,6 +19,7 @@ import { BusMonitor } from "./components/BusMonitor";
 import { ConnectionBar } from "./components/ConnectionBar";
 import { DtcPanel } from "./components/DtcPanel";
 import { LiveDataPanel } from "./components/LiveDataPanel";
+import { MasterBackupPanel } from "./components/MasterBackupPanel";
 import { ModuleSidebar } from "./components/ModuleSidebar";
 import { PlainEnglishEditor } from "./components/PlainEnglishEditor";
 import { ServiceProceduresPanel } from "./components/ServiceProceduresPanel";
@@ -28,11 +30,12 @@ import type {
   BusFrameEvent,
   ConnectionStatus,
   DiscoveredModule,
+  MasterBackup,
   ModuleAsBuilt,
 } from "./types/openscan";
 
 type EditorTab = "plain" | "hex";
-type WorkspaceMode = "asbuilt" | "dtcs" | "livedata" | "procedures";
+type WorkspaceMode = "asbuilt" | "backup" | "dtcs" | "livedata" | "procedures";
 
 export function App() {
   const [adapters, setAdapters] = useState<AdapterOption[]>([]);
@@ -55,6 +58,23 @@ export function App() {
   );
   const [previewModal, setPreviewModal] = useState<AsBuiltPreviewResponse | null>(null);
   const [showBackupModal, setShowBackupModal] = useState(false);
+  const [autoBackupOnConnect, setAutoBackupOnConnect] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem("openscan_auto_backup") === "true";
+    } catch {
+      return false;
+    }
+  });
+  const [latestMasterBackup, setLatestMasterBackup] = useState<MasterBackup | null>(null);
+
+  const handleToggleAutoBackup = (enabled: boolean) => {
+    setAutoBackupOnConnect(enabled);
+    try {
+      window.localStorage.setItem("openscan_auto_backup", String(enabled));
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   // WebSocket live bus monitor state
   const [frames, setFrames] = useState<BusFrameEvent[]>([]);
@@ -158,6 +178,14 @@ export function App() {
       );
       if (scan.modules.length > 0) {
         await loadModule(scan.modules[0].acronym);
+      }
+      if (autoBackupOnConnect) {
+        const master = await api.runMasterBackup();
+        setLatestMasterBackup(master);
+        showToast(
+          "success",
+          `Connected to ${scan.vehicle_name} & auto-saved Master Backup (${master.module_count} modules, ${master.total_blocks} blocks).`
+        );
       }
     } catch (err) {
       showToast("error", err instanceof Error ? err.message : "Connection failed");
@@ -383,6 +411,7 @@ export function App() {
                 {(
                   [
                     { id: "asbuilt", label: "As-Built Config", icon: Sliders },
+                    { id: "backup", label: "Master Backup", icon: HardDriveDownload },
                     { id: "dtcs", label: "DTC Diagnostics", icon: AlertTriangle },
                     { id: "livedata", label: "Live Data & Oscilloscope", icon: Activity },
                     { id: "procedures", label: "Service Procedures", icon: Wrench },
@@ -518,6 +547,19 @@ export function App() {
                     )}
                   </div>
                 </>
+              )}
+
+              {workspaceMode === "backup" && (
+                <div className="flex-1 overflow-y-auto p-5">
+                  <MasterBackupPanel
+                    modules={modules}
+                    autoBackupOnConnect={autoBackupOnConnect}
+                    onToggleAutoBackup={handleToggleAutoBackup}
+                    latestRun={latestMasterBackup}
+                    onLatestRunChange={setLatestMasterBackup}
+                    onNotify={showToast}
+                  />
+                </div>
               )}
 
               {workspaceMode === "dtcs" && (

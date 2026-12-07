@@ -7,6 +7,7 @@ import type {
   DtcClearResponse,
   DtcScanResponse,
   LiveDataSampleResponse,
+  MasterBackup,
   ModuleAsBuilt,
   ParseFileResponse,
   PidDefinition,
@@ -116,4 +117,10 @@ export const api = {
       `/api/v1/procedures/${encodeURIComponent(procedureId)}/run`,
       { method: "POST" }
     ),
+  // Automatic Master Backup
+  runMasterBackup: () =>
+    apiFetch<MasterBackup>("/api/v1/backups/master/run", { method: "POST" }),
+  listMasterBackups: () => apiFetch<MasterBackup[]>("/api/v1/backups/master"),
+  masterBackupDownloadUrl: (masterId: string) =>
+    `/api/v1/backups/master/${encodeURI(masterId)}/download`,
 };

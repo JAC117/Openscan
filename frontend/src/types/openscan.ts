@@ -224,3 +224,25 @@ export interface ServiceProcedureRunResponse {
   raw_response_hex: string;
 }
 
+export interface MasterBackupModuleResult {
+  acronym: string;
+  name: string;
+  bus: "HS-CAN" | "MS-CAN";
+  status: "saved" | "error";
+  block_count: number;
+  filename?: string | null;
+  error?: string | null;
+}
+
+export interface MasterBackup {
+  master_id: string;
+  vin: string;
+  vehicle_name: string;
+  timestamp: string;
+  zip_filename: string;
+  module_count: number;
+  total_blocks: number;
+  modules: MasterBackupModuleResult[];
+}
+
+

@@ -12,7 +12,12 @@ from ..adapters.base import BusFrameEvent, TransportAdapter
 from ..adapters.elm327 import Elm327StnAdapter, list_serial_ports
 from ..adapters.socketcan import SocketCanAdapter, list_socketcan_interfaces
 from ..adapters.virtual_ford import VirtualFordAdapter
-from ..asbuilt.backup import BackupManager, BackupMetadata
+from ..asbuilt.backup import (
+    BackupManager,
+    BackupMetadata,
+    MasterBackupMetadata,
+    MasterBackupModuleResult,
+)
 from ..asbuilt.bitfield import decode_parameter
 from ..asbuilt.checksum import (
     calculate_checksum_for_label,
@@ -49,6 +54,8 @@ from .models import (
     DtcScanResponse,
     LiveDataPointOut,
     LiveDataSampleResponse,
+    MasterBackupModuleResultOut,
+    MasterBackupOut,
     ModuleAsBuiltResponse,
     ParameterOptionOut,
     ParsedBlockOut,
@@ -711,4 +718,95 @@ class DiagnosticSessionManager:
             detail=f"{proc.name} completed successfully on {mod.acronym} (RID 0x{proc.routine_id:04X}).",
             raw_response_hex=resp.hex().upper(),
         )
+
+    # --- Automatic Full-Vehicle Master Backup ---
+
+    @staticmethod
+    def _master_to_out(meta: MasterBackupMetadata) -> MasterBackupOut:
+        return MasterBackupOut(
+            master_id=meta.master_id,
+            vin=meta.vin,
+            vehicle_name=meta.vehicle_name,
+            timestamp=meta.timestamp,
+            zip_filename=meta.zip_filename,
+            module_count=meta.module_count,
+            total_blocks=meta.total_blocks,
+            modules=[
+                MasterBackupModuleResultOut(
+                    acronym=m.acronym,
+                    name=m.name,
+                    bus=m.bus,
+                    status=m.status,
+                    block_count=m.block_count,
+                    filename=m.filename,
+                    error=m.error,
+                )
+                for m in meta.modules
+            ],
+        )
+
+    def run_master_backup(self) -> MasterBackupOut:
+        """Systematically scan all HS-CAN & MS-CAN modules and save every .abt + ZIP archive."""
+        adapter, uds, profile = self._require_connected()
+        if not self.discovered:
+            self.scan_vehicle()
+
+        vin = self.vin or profile.sample_vin
+        payloads: list[tuple[MasterBackupModuleResult, dict[str, bytes] | None]] = []
+
+        for bus in ("HS-CAN", "MS-CAN"):
+            bus_mods = [m for m in profile.modules if m.bus == bus]
+            if not bus_mods:
+                continue
+            adapter.set_bus(bus)
+            for mod in bus_mods:
+                try:
+                    blocks: dict[str, bytes] = {}
+                    for blk in mod.asbuilt_blocks:
+                        blocks[blk.block] = uds.read_data_by_identifier(
+                            mod.tx_id, mod.rx_id, blk.did
+                        )
+                    payloads.append(
+                        (
+                            MasterBackupModuleResult(
+                                acronym=mod.acronym,
+                                name=mod.name,
+                                bus=mod.bus,
+                                status="saved",
+                                block_count=len(blocks),
+                                filename=None,
+                            ),
+                            blocks,
+                        )
+                    )
+                except Exception as exc:
+                    payloads.append(
+                        (
+                            MasterBackupModuleResult(
+                                acronym=mod.acronym,
+                                name=mod.name,
+                                bus=mod.bus,
+                                status="error",
+                                block_count=0,
+                                filename=None,
+                                error=str(exc),
+                            ),
+                            None,
+                        )
+                    )
+
+        meta = self.backups.save_master_backup(
+            vin=vin,
+            vehicle_name=profile.display_name,
+            module_payloads=payloads,
+        )
+        return self._master_to_out(meta)
+
+    def list_master_backups(self) -> list[MasterBackupOut]:
+        items = self.backups.list_master_backups(vin=self.vin)
+        return [self._master_to_out(m) for m in items]
+
+    def download_master_backup_zip(self, master_id: str) -> tuple[str, bytes]:
+        return self.backups.get_master_backup_zip(master_id)
+
 

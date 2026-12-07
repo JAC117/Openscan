@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
+import json
 from pathlib import Path
 import re
+import zipfile
 
 from .formats import ParsedAsBuiltFile, parse_abt, serialize_abt
 
@@ -24,6 +26,33 @@ class BackupMetadata:
     path: str
     reason: str
     block_count: int
+
+
+@dataclass(frozen=True)
+class MasterBackupModuleResult:
+    """Per-module outcome inside a full-vehicle Master Backup."""
+
+    acronym: str
+    name: str
+    bus: str
+    status: str  # "saved" or "error"
+    block_count: int
+    filename: str | None
+    error: str | None = None
+
+
+@dataclass(frozen=True)
+class MasterBackupMetadata:
+    """Metadata describing a complete multi-module Master Backup archive."""
+
+    master_id: str
+    vin: str
+    vehicle_name: str
+    timestamp: str
+    zip_filename: str
+    module_count: int
+    total_blocks: int
+    modules: list[MasterBackupModuleResult]
 
 
 class BackupManager:
@@ -138,3 +167,128 @@ class BackupManager:
         if not resolved.exists():
             raise FileNotFoundError(f"Backup not found: {backup_id}")
         return parse_abt(resolved.read_text(encoding="utf-8"))
+
+    def save_master_backup(
+        self,
+        *,
+        vin: str,
+        vehicle_name: str,
+        module_payloads: list[tuple[MasterBackupModuleResult, dict[str, bytes] | None]],
+    ) -> MasterBackupMetadata:
+        """Persist every module's .abt file plus a bundled Master_Backup .zip archive."""
+        safe_vin = self._sanitize(vin)
+        now = datetime.now(timezone.utc)
+        ts_slug = now.strftime("%Y%m%d_%H%M%S")
+        ts_iso = now.isoformat()
+
+        master_slug = f"master_{ts_slug}"
+        master_dir = self.root_dir / safe_vin / master_slug
+        counter = 1
+        while master_dir.exists():
+            master_slug = f"master_{ts_slug}_{counter}"
+            master_dir = self.root_dir / safe_vin / master_slug
+            counter += 1
+        master_dir.mkdir(parents=True, exist_ok=True)
+
+        zip_filename = f"{safe_vin}_Master_Backup_{ts_slug}.zip"
+        zip_path = master_dir / zip_filename
+
+        final_results: list[MasterBackupModuleResult] = []
+        total_blocks = 0
+
+        with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            for mod_res, blocks in module_payloads:
+                if mod_res.status == "saved" and blocks is not None:
+                    safe_mod = self._sanitize(mod_res.acronym)
+                    abt_filename = f"{safe_vin}_{safe_mod}_{ts_slug}.abt"
+                    abt_content = serialize_abt(
+                        blocks, vin=vin, module_acronym=mod_res.acronym
+                    )
+                    (master_dir / abt_filename).write_text(abt_content, encoding="utf-8")
+                    zf.writestr(abt_filename, abt_content)
+                    total_blocks += len(blocks)
+                    final_results.append(
+                        MasterBackupModuleResult(
+                            acronym=mod_res.acronym,
+                            name=mod_res.name,
+                            bus=mod_res.bus,
+                            status="saved",
+                            block_count=len(blocks),
+                            filename=abt_filename,
+                            error=None,
+                        )
+                    )
+                else:
+                    final_results.append(mod_res)
+
+            master_id = f"{safe_vin}/{master_slug}"
+            meta = MasterBackupMetadata(
+                master_id=master_id,
+                vin=vin,
+                vehicle_name=vehicle_name,
+                timestamp=ts_iso,
+                zip_filename=zip_filename,
+                module_count=sum(1 for r in final_results if r.status == "saved"),
+                total_blocks=total_blocks,
+                modules=final_results,
+            )
+            manifest_json = json.dumps(asdict(meta), indent=2)
+            (master_dir / "manifest.json").write_text(manifest_json, encoding="utf-8")
+            zf.writestr("manifest.json", manifest_json)
+
+        return meta
+
+    def list_master_backups(self, *, vin: str | None = None) -> list[MasterBackupMetadata]:
+        """List all saved Master Backups sorted newest-first."""
+        if not self.root_dir.exists():
+            return []
+
+        search_dirs = (
+            [self.root_dir / self._sanitize(vin)]
+            if vin
+            else [p for p in self.root_dir.iterdir() if p.is_dir()]
+        )
+        results: list[MasterBackupMetadata] = []
+        for vin_dir in search_dirs:
+            if not vin_dir.exists():
+                continue
+            for master_dir in vin_dir.glob("master_*"):
+                manifest = master_dir / "manifest.json"
+                if not manifest.exists():
+                    continue
+                try:
+                    raw = json.loads(manifest.read_text(encoding="utf-8"))
+                    modules = [MasterBackupModuleResult(**m) for m in raw.get("modules", [])]
+                    results.append(
+                        MasterBackupMetadata(
+                            master_id=raw["master_id"],
+                            vin=raw["vin"],
+                            vehicle_name=raw.get("vehicle_name", ""),
+                            timestamp=raw["timestamp"],
+                            zip_filename=raw["zip_filename"],
+                            module_count=int(raw["module_count"]),
+                            total_blocks=int(raw["total_blocks"]),
+                            modules=modules,
+                        )
+                    )
+                except Exception:
+                    continue
+
+        results.sort(key=lambda m: m.timestamp, reverse=True)
+        return results
+
+    def get_master_backup_zip(self, master_id: str) -> tuple[str, bytes]:
+        """Return (zip_filename, raw_bytes) for a stored Master Backup."""
+        resolved_dir = (self.root_dir / master_id).resolve()
+        root_resolved = self.root_dir.resolve()
+        if not str(resolved_dir).startswith(str(root_resolved)):
+            raise ValueError("Invalid master backup path")
+        manifest = resolved_dir / "manifest.json"
+        if not manifest.exists():
+            raise FileNotFoundError(f"Master backup not found: {master_id}")
+        raw = json.loads(manifest.read_text(encoding="utf-8"))
+        zip_name = raw["zip_filename"]
+        zip_path = resolved_dir / zip_name
+        if not zip_path.exists():
+            raise FileNotFoundError(f"Master backup archive missing: {zip_name}")
+        return zip_name, zip_path.read_bytes()

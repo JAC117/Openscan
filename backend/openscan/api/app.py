@@ -8,6 +8,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 
 from .models import (
@@ -23,6 +24,7 @@ from .models import (
     ExportAbtResponse,
     LiveDataSampleRequest,
     LiveDataSampleResponse,
+    MasterBackupOut,
     ModuleAsBuiltResponse,
     ParseFileRequest,
     ParseFileResponse,
@@ -160,6 +162,31 @@ def create_app(backup_dir: Path | None = None) -> FastAPI:
     @app.get("/api/v1/backups", response_model=list[BackupMetadataOut])
     def list_backups(module: str | None = None) -> list[BackupMetadataOut]:
         return session.list_backups(module_acronym=module)
+
+    @app.post("/api/v1/backups/master/run", response_model=MasterBackupOut)
+    def run_master_backup() -> MasterBackupOut:
+        try:
+            return session.run_master_backup()
+        except RuntimeError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/api/v1/backups/master", response_model=list[MasterBackupOut])
+    def list_master_backups() -> list[MasterBackupOut]:
+        return session.list_master_backups()
+
+    @app.get("/api/v1/backups/master/{master_id:path}/download")
+    def download_master_backup(master_id: str) -> Response:
+        try:
+            filename, raw_bytes = session.download_master_backup_zip(master_id)
+            return Response(
+                content=raw_bytes,
+                media_type="application/zip",
+                headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+            )
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.get("/api/v1/backups/{backup_id:path}")
     def load_backup(backup_id: str) -> dict[str, str]:

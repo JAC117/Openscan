@@ -256,3 +256,28 @@ class ServiceProcedureRunResponse(BaseModel):
     detail: str
     raw_response_hex: str
 
+
+# --- Automatic Full-Vehicle Master Backup ---
+
+
+class MasterBackupModuleResultOut(BaseModel):
+    acronym: str
+    name: str
+    bus: str
+    status: str  # "saved" or "error"
+    block_count: int
+    filename: str | None = None
+    error: str | None = None
+
+
+class MasterBackupOut(BaseModel):
+    master_id: str
+    vin: str
+    vehicle_name: str
+    timestamp: str
+    zip_filename: str
+    module_count: int
+    total_blocks: int
+    modules: list[MasterBackupModuleResultOut]
+
+
