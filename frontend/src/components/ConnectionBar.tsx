@@ -8,11 +8,7 @@ import {
   ShieldCheck,
   Unlock,
 } from "lucide-react";
-import type {
-  AdapterOption,
-  ConnectionStatus,
-  VehicleProfileSummary,
-} from "../types/openscan";
+import type { AdapterOption, ConnectionStatus } from "../types/openscan";
 
 interface ConnectionBarProps {
   adapters: AdapterOption[];
@@ -20,9 +16,6 @@ interface ConnectionBarProps {
   onSelectAdapter: (id: string) => void;
   tcpUrl: string;
   onTcpUrlChange: (url: string) => void;
-  profiles: VehicleProfileSummary[];
-  selectedProfileId: string;
-  onSelectProfile: (id: string) => void;
   connection: ConnectionStatus;
   busy: boolean;
   onConnectAndScan: () => void;
@@ -37,9 +30,6 @@ export function ConnectionBar({
   onSelectAdapter,
   tcpUrl,
   onTcpUrlChange,
-  profiles,
-  selectedProfileId,
-  onSelectProfile,
   connection,
   busy,
   onConnectAndScan,
@@ -72,14 +62,14 @@ export function ConnectionBar({
           </div>
         </div>
 
-        {/* Hardware Adapter + Vehicle Profile Selector & Actions */}
+        {/* Hardware Adapter Selector & Actions (Vehicle Auto-Detected via VIN) */}
         <div className="flex flex-wrap items-center gap-2">
           <select
             aria-label="Hardware adapter selection"
             value={selectedAdapterId}
             disabled={connection.connected || busy}
             onChange={(e) => onSelectAdapter(e.target.value)}
-            className="h-9 rounded-md border border-slate-700 bg-slate-950 px-2.5 text-xs text-slate-100 focus:border-sky-500 focus:outline-none disabled:opacity-60 max-w-[230px]"
+            className="h-9 rounded-md border border-slate-700 bg-slate-950 px-2.5 text-xs text-slate-100 focus:border-sky-500 focus:outline-none disabled:opacity-60 max-w-[250px]"
           >
             {adapters.map((a) => (
               <option key={a.id} value={a.id}>
@@ -99,20 +89,6 @@ export function ConnectionBar({
               className="h-9 w-48 rounded-md border border-slate-700 bg-slate-950 px-2.5 font-mono text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
             />
           )}
-
-          <select
-            aria-label="Vehicle profile selection"
-            value={selectedProfileId}
-            disabled={connection.connected || busy}
-            onChange={(e) => onSelectProfile(e.target.value)}
-            className="h-9 rounded-md border border-slate-700 bg-slate-950 px-2.5 text-xs text-slate-100 focus:border-sky-500 focus:outline-none disabled:opacity-60 max-w-[210px]"
-          >
-            {profiles.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.display_name}
-              </option>
-            ))}
-          </select>
 
           {!connection.connected ? (
             <button

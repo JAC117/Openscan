@@ -18,12 +18,11 @@ def test_full_asbuilt_workflow_with_safety_and_backup(
         assert any(a["adapter_type"] == "elm327" for a in adapters)
         assert not any(a["adapter_type"] == "virtual" for a in adapters)
 
-        # 2. Connect via real Elm327StnAdapter to standalone TCP simulator (defaults to Read-Only Mode)
+        # 2. Connect without specifying a vehicle profile — vehicle is auto-detected from live VIN!
         conn = client.post(
             "/api/v1/connection/connect",
             json={
                 "adapter_type": "elm327",
-                "profile_id": "ford_f150_2015_2020",
                 "port": standalone_sim_url,
             },
         )

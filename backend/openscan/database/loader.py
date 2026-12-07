@@ -208,3 +208,41 @@ class VehicleDatabase:
         if profile_id not in self._profiles:
             raise KeyError(f"Unknown vehicle profile: {profile_id}")
         return self._profiles[profile_id]
+
+    def match_profile_by_vin(self, vin: str) -> VehicleProfile | None:
+        """Auto-detect the best matching community vehicle profile from a 17-char VIN."""
+        clean = vin.strip().upper()
+        if not clean:
+            return None
+
+        # 1. Exact sample VIN match
+        for profile in self._profiles.values():
+            if profile.sample_vin.upper() == clean:
+                return profile
+
+        # 2. Ford WMI + VDS prefix heuristics
+        prefix_rules: list[tuple[tuple[str, ...], str]] = [
+            (("1FT", "1FM5K"), "ford_f150_2015_2020"),
+            (("1FADP", "WF0"), "ford_focus_2012_2018"),
+            (("1FA6P", "1FATP"), "ford_mustang_2015_2023"),
+        ]
+        for prefixes, profile_id in prefix_rules:
+            if any(clean.startswith(p) for p in prefixes) and profile_id in self._profiles:
+                return self._profiles[profile_id]
+
+        # 3. Longest shared VIN prefix fallback (>= 5 chars)
+        best_profile: VehicleProfile | None = None
+        best_len = 4
+        for profile in self._profiles.values():
+            sv = profile.sample_vin.upper()
+            shared = 0
+            for a, b in zip(clean, sv):
+                if a == b:
+                    shared += 1
+                else:
+                    break
+            if shared > best_len:
+                best_len = shared
+                best_profile = profile
+        return best_profile
+

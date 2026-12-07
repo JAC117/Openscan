@@ -25,7 +25,7 @@ class VehicleProfileSummary(BaseModel):
 
 class ConnectRequest(BaseModel):
     adapter_type: str = Field(..., pattern="^(elm327|socketcan)$")
-    profile_id: str = "ford_f150_2015_2020"
+    profile_id: str | None = None
     port: str | None = None
     baudrate: int = 115200
     channel: str | None = None

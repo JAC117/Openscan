@@ -196,14 +196,14 @@ class DiagnosticSessionManager:
         self,
         *,
         adapter_type: str,
-        profile_id: str = "ford_f150_2015_2020",
+        profile_id: str | None = None,
         port: str | None = None,
         baudrate: int = 115200,
         channel: str | None = None,
     ) -> ConnectionStatus:
         with self._lock:
             self.disconnect()
-            profile = self.db.get_profile(profile_id)
+            profile = self.db.get_profile(profile_id) if profile_id else None
 
             if adapter_type == "elm327":
                 if not port:
@@ -248,17 +248,54 @@ class DiagnosticSessionManager:
             self.write_enabled = enabled
             return self.status()
 
-    def _require_connected(self) -> tuple[TransportAdapter, UdsClient, VehicleProfile]:
-        if not self.adapter or not self.adapter.connected or not self.uds or not self.active_profile:
+    def _require_adapter(self) -> tuple[TransportAdapter, UdsClient]:
+        if not self.adapter or not self.adapter.connected or not self.uds:
             raise RuntimeError("No active adapter connection")
-        return self.adapter, self.uds, self.active_profile
+        return self.adapter, self.uds
+
+    def _require_connected(self) -> tuple[TransportAdapter, UdsClient, VehicleProfile]:
+        adapter, uds = self._require_adapter()
+        if not self.active_profile:
+            self.scan_vehicle()
+        if not self.active_profile:
+            raise RuntimeError("Could not identify connected vehicle")
+        return adapter, uds, self.active_profile
+
+    def _probe_vin(self, adapter: TransportAdapter, uds: UdsClient) -> str | None:
+        """Probe standard Ford HS-CAN modules (BCM, PCM, IPC, APIM) for DID 0xF190 (VIN)."""
+        adapter.set_bus("HS-CAN")
+        for tx_id, rx_id in ((0x726, 0x72E), (0x7E0, 0x7E8), (0x720, 0x728), (0x7D0, 0x7D8)):
+            try:
+                raw = uds.read_data_by_identifier(tx_id, rx_id, DID_VIN)
+                candidate = raw.decode("ascii", errors="ignore").strip("\x00 ").upper()
+                if len(candidate) >= 11:
+                    return candidate
+            except Exception:
+                continue
+        return None
 
     def scan_vehicle(self) -> ScanResponse:
         with self._lock:
-            adapter, uds, profile = self._require_connected()
+            adapter, uds = self._require_adapter()
             self.discovered.clear()
-            detected_vin: str | None = None
 
+            # 1. Auto-detect VIN directly from the connected vehicle
+            detected_vin = self._probe_vin(adapter, uds)
+            profile = self.active_profile
+            if detected_vin:
+                matched = self.db.match_profile_by_vin(detected_vin)
+                if matched is not None:
+                    profile = matched
+
+            if profile is None:
+                profiles = self.db.list_profiles()
+                if not profiles:
+                    raise RuntimeError("No vehicle profiles available in database")
+                profile = profiles[0]
+
+            self.active_profile = profile
+
+            # 2. Scan all HS-CAN & MS-CAN modules in the auto-detected profile
             for bus in ("HS-CAN", "MS-CAN"):
                 bus_modules = [m for m in profile.modules if m.bus == bus]
                 if not bus_modules:

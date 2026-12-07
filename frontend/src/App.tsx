@@ -32,7 +32,6 @@ import type {
   DiscoveredModule,
   MasterBackup,
   ModuleAsBuilt,
-  VehicleProfileSummary,
 } from "./types/openscan";
 
 type EditorTab = "plain" | "hex";
@@ -42,8 +41,6 @@ export function App() {
   const [adapters, setAdapters] = useState<AdapterOption[]>([]);
   const [selectedAdapterId, setSelectedAdapterId] = useState<string>("");
   const [tcpUrl, setTcpUrl] = useState<string>("socket://127.0.0.1:35000");
-  const [profiles, setProfiles] = useState<VehicleProfileSummary[]>([]);
-  const [selectedProfileId, setSelectedProfileId] = useState<string>("ford_f150_2015_2020");
   const [connection, setConnection] = useState<ConnectionStatus>({
     connected: false,
     current_bus: "HS-CAN",
@@ -97,14 +94,6 @@ export function App() {
         if (list.length > 0) setSelectedAdapterId(list[0].id);
       })
       .catch((err) => showToast("error", err instanceof Error ? err.message : "Failed to load adapters"));
-
-    api
-      .listProfiles()
-      .then((list) => {
-        setProfiles(list);
-        if (list.length > 0) setSelectedProfileId(list[0].id);
-      })
-      .catch(() => {});
 
     api
       .getConnection()
@@ -180,7 +169,6 @@ export function App() {
       setToast(null);
       await api.connect({
         adapter_type: chosen.adapter_type,
-        profile_id: selectedProfileId,
         port: chosen.id === "elm327:tcp" ? tcpUrl : chosen.port,
         channel: chosen.channel,
       });
@@ -376,9 +364,6 @@ export function App() {
         onSelectAdapter={setSelectedAdapterId}
         tcpUrl={tcpUrl}
         onTcpUrlChange={setTcpUrl}
-        profiles={profiles}
-        selectedProfileId={selectedProfileId}
-        onSelectProfile={setSelectedProfileId}
         connection={connection}
         busy={busy}
         onConnectAndScan={() => void handleConnectAndScan()}
