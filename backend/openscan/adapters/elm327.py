@@ -50,17 +50,24 @@ class Elm327StnAdapter(TransportAdapter):
         self._serial.reset_input_buffer()
         self._serial.write((cmd + "\r").encode("ascii"))
         self._serial.flush()
-        if wait > 0:
+        if wait > 0 and "://" not in self.port:
             time.sleep(wait)
         raw = self._serial.read_until(b">").decode("ascii", errors="ignore")
         return raw.replace("\r", "\n").replace(">", "").strip()
 
     def connect(self) -> None:
-        self._serial = serial.Serial(
-            port=self.port,
-            baudrate=self.baudrate,
-            timeout=self.timeout,
-        )
+        if "://" in self.port:
+            self._serial = serial.serial_for_url(
+                self.port,
+                baudrate=self.baudrate,
+                timeout=self.timeout,
+            )
+        else:
+            self._serial = serial.Serial(
+                port=self.port,
+                baudrate=self.baudrate,
+                timeout=self.timeout,
+            )
         self._firmware = self._send_at("ATZ", wait=0.4) or "ELM327"
         for init_cmd in ("ATE0", "ATL0", "ATS0", "ATH1", "ATAL", "ATCAF1", "ATSP6"):
             self._send_at(init_cmd)

@@ -1,11 +1,19 @@
 export interface AdapterOption {
   id: string;
-  adapter_type: "virtual" | "elm327" | "socketcan";
+  adapter_type: "elm327" | "socketcan";
   label: string;
   description: string;
-  profile_id?: string | null;
   port?: string | null;
   channel?: string | null;
+}
+
+export interface VehicleProfileSummary {
+  id: string;
+  display_name: string;
+  make: string;
+  model: string;
+  platform: string;
+  module_count: number;
 }
 
 export interface ConnectionStatus {

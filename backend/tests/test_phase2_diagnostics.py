@@ -16,13 +16,19 @@ def test_iso14229_dtc_encode_decode_roundtrip() -> None:
         assert (dec_code, dec_ftb) == (code, ftb)
 
 
-def test_phase2_dtc_livedata_and_procedures_api(tmp_path: Path) -> None:
+def test_phase2_dtc_livedata_and_procedures_api(
+    tmp_path: Path, standalone_sim_url: str
+) -> None:
     app = create_app(backup_dir=tmp_path / "backups")
 
     with TestClient(app) as client:
         client.post(
             "/api/v1/connection/connect",
-            json={"adapter_type": "virtual", "profile_id": "ford_f150_2015_2020"},
+            json={
+                "adapter_type": "elm327",
+                "profile_id": "ford_f150_2015_2020",
+                "port": standalone_sim_url,
+            },
         )
         client.post("/api/v1/vehicle/scan")
 

@@ -32,6 +32,7 @@ import type {
   DiscoveredModule,
   MasterBackup,
   ModuleAsBuilt,
+  VehicleProfileSummary,
 } from "./types/openscan";
 
 type EditorTab = "plain" | "hex";
@@ -40,6 +41,9 @@ type WorkspaceMode = "asbuilt" | "backup" | "dtcs" | "livedata" | "procedures";
 export function App() {
   const [adapters, setAdapters] = useState<AdapterOption[]>([]);
   const [selectedAdapterId, setSelectedAdapterId] = useState<string>("");
+  const [tcpUrl, setTcpUrl] = useState<string>("socket://127.0.0.1:35000");
+  const [profiles, setProfiles] = useState<VehicleProfileSummary[]>([]);
+  const [selectedProfileId, setSelectedProfileId] = useState<string>("ford_f150_2015_2020");
   const [connection, setConnection] = useState<ConnectionStatus>({
     connected: false,
     current_bus: "HS-CAN",
@@ -94,10 +98,18 @@ export function App() {
       .catch((err) => showToast("error", err instanceof Error ? err.message : "Failed to load adapters"));
 
     api
+      .listProfiles()
+      .then((list) => {
+        setProfiles(list);
+        if (list.length > 0) setSelectedProfileId(list[0].id);
+      })
+      .catch(() => {});
+
+    api
       .getConnection()
       .then(setConnection)
       .catch(() => {});
-  }, []);
+  }, [showToast]);
 
   // Live WebSocket connection to /ws/bus-monitor
   useEffect(() => {
@@ -163,8 +175,8 @@ export function App() {
       setToast(null);
       await api.connect({
         adapter_type: chosen.adapter_type,
-        profile_id: chosen.profile_id ?? "ford_f150_2015_2020",
-        port: chosen.port,
+        profile_id: selectedProfileId,
+        port: chosen.id === "elm327:tcp" ? tcpUrl : chosen.port,
         channel: chosen.channel,
       });
       const scan = await api.scanVehicle();
@@ -349,6 +361,11 @@ export function App() {
         adapters={adapters}
         selectedAdapterId={selectedAdapterId}
         onSelectAdapter={setSelectedAdapterId}
+        tcpUrl={tcpUrl}
+        onTcpUrlChange={setTcpUrl}
+        profiles={profiles}
+        selectedProfileId={selectedProfileId}
+        onSelectProfile={setSelectedProfileId}
         connection={connection}
         busy={busy}
         onConnectAndScan={() => void handleConnectAndScan()}
@@ -398,9 +415,10 @@ export function App() {
                   Ready for Vehicle Diagnostics &amp; As-Built Editing
                 </h2>
                 <p className="text-xs leading-relaxed text-slate-400">
-                  Select the built-in <strong>Virtual Ford F-150 / Focus / Mustang Simulator</strong>{" "}
-                  (or a connected ELM327 / STN / SocketCAN adapter) in the top bar and click{" "}
-                  <strong>Connect &amp; Scan</strong> to discover HS-CAN &amp; MS-CAN modules.
+                  Select your connected <strong>ELM327 / STN USB, Bluetooth, Wi-Fi/TCP</strong>{" "}
+                  (OBDLink EX, vLinker FS) or <strong>Linux SocketCAN</strong> adapter and vehicle
+                  profile in the top bar, then click <strong>Connect &amp; Scan</strong> to discover
+                  HS-CAN &amp; MS-CAN modules.
                 </p>
               </div>
             </div>

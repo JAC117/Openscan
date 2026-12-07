@@ -33,6 +33,7 @@ from .models import (
     ScanResponse,
     ServiceProcedureOut,
     ServiceProcedureRunResponse,
+    VehicleProfileSummary,
 )
 from .session import DiagnosticSessionManager
 
@@ -71,6 +72,10 @@ def create_app(backup_dir: Path | None = None) -> FastAPI:
     @app.get("/api/v1/adapters", response_model=list[AdapterOption])
     def list_adapters() -> list[AdapterOption]:
         return session.list_adapters()
+
+    @app.get("/api/v1/profiles", response_model=list[VehicleProfileSummary])
+    def list_profiles() -> list[VehicleProfileSummary]:
+        return session.list_profiles()
 
     @app.get("/api/v1/connection", response_model=ConnectionStatus)
     def get_connection() -> ConnectionStatus:

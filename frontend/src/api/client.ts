@@ -14,6 +14,7 @@ import type {
   ScanResponse,
   ServiceProcedure,
   ServiceProcedureRunResponse,
+  VehicleProfileSummary,
 } from "../types/openscan";
 
 async function apiFetch<T>(url: string, init?: RequestInit): Promise<T> {
@@ -36,6 +37,7 @@ async function apiFetch<T>(url: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   listAdapters: () => apiFetch<AdapterOption[]>("/api/v1/adapters"),
+  listProfiles: () => apiFetch<VehicleProfileSummary[]>("/api/v1/profiles"),
   getConnection: () => apiFetch<ConnectionStatus>("/api/v1/connection"),
   connect: (payload: {
     adapter_type: string;

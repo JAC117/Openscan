@@ -8,12 +8,21 @@ import {
   ShieldCheck,
   Unlock,
 } from "lucide-react";
-import type { AdapterOption, ConnectionStatus } from "../types/openscan";
+import type {
+  AdapterOption,
+  ConnectionStatus,
+  VehicleProfileSummary,
+} from "../types/openscan";
 
 interface ConnectionBarProps {
   adapters: AdapterOption[];
   selectedAdapterId: string;
   onSelectAdapter: (id: string) => void;
+  tcpUrl: string;
+  onTcpUrlChange: (url: string) => void;
+  profiles: VehicleProfileSummary[];
+  selectedProfileId: string;
+  onSelectProfile: (id: string) => void;
   connection: ConnectionStatus;
   busy: boolean;
   onConnectAndScan: () => void;
@@ -26,6 +35,11 @@ export function ConnectionBar({
   adapters,
   selectedAdapterId,
   onSelectAdapter,
+  tcpUrl,
+  onTcpUrlChange,
+  profiles,
+  selectedProfileId,
+  onSelectProfile,
   connection,
   busy,
   onConnectAndScan,
@@ -33,6 +47,8 @@ export function ConnectionBar({
   onRescan,
   onToggleWriteMode,
 }: ConnectionBarProps) {
+  const isTcpSelected = selectedAdapterId === "elm327:tcp";
+
   return (
     <header className="border-b border-slate-800 bg-slate-900/95 backdrop-blur px-4 py-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -51,23 +67,49 @@ export function ConnectionBar({
               </span>
             </div>
             <p className="text-xs text-slate-400">
-              Open-Source Ford / Lincoln / Mazda As-Built Workstation
+              Open-Source Ford / Lincoln / Mazda Diagnostics Workstation
             </p>
           </div>
         </div>
 
-        {/* Adapter Selector & Actions */}
-        <div className="flex flex-wrap items-center gap-2.5">
+        {/* Hardware Adapter + Vehicle Profile Selector & Actions */}
+        <div className="flex flex-wrap items-center gap-2">
           <select
-            aria-label="Adapter selection"
+            aria-label="Hardware adapter selection"
             value={selectedAdapterId}
             disabled={connection.connected || busy}
             onChange={(e) => onSelectAdapter(e.target.value)}
-            className="h-9 rounded-md border border-slate-700 bg-slate-950 px-3 text-xs text-slate-100 focus:border-sky-500 focus:outline-none disabled:opacity-60 max-w-xs"
+            className="h-9 rounded-md border border-slate-700 bg-slate-950 px-2.5 text-xs text-slate-100 focus:border-sky-500 focus:outline-none disabled:opacity-60 max-w-[230px]"
           >
             {adapters.map((a) => (
               <option key={a.id} value={a.id}>
                 {a.label}
+              </option>
+            ))}
+          </select>
+
+          {isTcpSelected && !connection.connected && (
+            <input
+              aria-label="TCP or Wi-Fi ELM327 endpoint"
+              type="text"
+              value={tcpUrl}
+              disabled={busy}
+              onChange={(e) => onTcpUrlChange(e.target.value)}
+              placeholder="socket://192.168.0.10:35000"
+              className="h-9 w-48 rounded-md border border-slate-700 bg-slate-950 px-2.5 font-mono text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
+            />
+          )}
+
+          <select
+            aria-label="Vehicle profile selection"
+            value={selectedProfileId}
+            disabled={connection.connected || busy}
+            onChange={(e) => onSelectProfile(e.target.value)}
+            className="h-9 rounded-md border border-slate-700 bg-slate-950 px-2.5 text-xs text-slate-100 focus:border-sky-500 focus:outline-none disabled:opacity-60 max-w-[210px]"
+          >
+            {profiles.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.display_name}
               </option>
             ))}
           </select>

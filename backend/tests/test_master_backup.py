@@ -10,14 +10,20 @@ from openscan.api.app import create_app
 from openscan.asbuilt.formats import parse_abt
 
 
-def test_automatic_master_backup_scans_saves_and_downloads_zip(tmp_path: Path) -> None:
+def test_automatic_master_backup_scans_saves_and_downloads_zip(
+    tmp_path: Path, standalone_sim_url: str
+) -> None:
     app = create_app(backup_dir=tmp_path / "backups")
 
     with TestClient(app) as client:
         # Connect without manually scanning first — master backup should auto-scan!
         conn = client.post(
             "/api/v1/connection/connect",
-            json={"adapter_type": "virtual", "profile_id": "ford_f150_2015_2020"},
+            json={
+                "adapter_type": "elm327",
+                "profile_id": "ford_f150_2015_2020",
+                "port": standalone_sim_url,
+            },
         )
         assert conn.status_code == 200
 

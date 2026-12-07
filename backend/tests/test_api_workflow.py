@@ -7,18 +7,25 @@ from fastapi.testclient import TestClient
 from openscan.api.app import create_app
 
 
-def test_full_asbuilt_workflow_with_safety_and_backup(tmp_path: Path) -> None:
+def test_full_asbuilt_workflow_with_safety_and_backup(
+    tmp_path: Path, standalone_sim_url: str
+) -> None:
     app = create_app(backup_dir=tmp_path / "backups")
 
     with TestClient(app) as client:
-        # 1. List adapters
+        # 1. List adapters (hardware-only: ELM327/STN Serial, SocketCAN, Wi-Fi/TCP)
         adapters = client.get("/api/v1/adapters").json()
-        assert any(a["adapter_type"] == "virtual" for a in adapters)
+        assert any(a["adapter_type"] == "elm327" for a in adapters)
+        assert not any(a["adapter_type"] == "virtual" for a in adapters)
 
-        # 2. Connect to Virtual F-150 Simulator (defaults to Read-Only Mode)
+        # 2. Connect via real Elm327StnAdapter to standalone TCP simulator (defaults to Read-Only Mode)
         conn = client.post(
             "/api/v1/connection/connect",
-            json={"adapter_type": "virtual", "profile_id": "ford_f150_2015_2020"},
+            json={
+                "adapter_type": "elm327",
+                "profile_id": "ford_f150_2015_2020",
+                "port": standalone_sim_url,
+            },
         )
         assert conn.status_code == 200
         assert conn.json()["connected"] is True

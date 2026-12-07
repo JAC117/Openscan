@@ -7,16 +7,24 @@ from pydantic import BaseModel, Field
 
 class AdapterOption(BaseModel):
     id: str
-    adapter_type: str  # "virtual", "elm327", "socketcan"
+    adapter_type: str  # "elm327", "socketcan"
     label: str
     description: str
-    profile_id: str | None = None
     port: str | None = None
     channel: str | None = None
 
 
+class VehicleProfileSummary(BaseModel):
+    id: str
+    display_name: str
+    make: str
+    model: str
+    platform: str
+    module_count: int
+
+
 class ConnectRequest(BaseModel):
-    adapter_type: str = Field(..., pattern="^(virtual|elm327|socketcan)$")
+    adapter_type: str = Field(..., pattern="^(elm327|socketcan)$")
     profile_id: str = "ford_f150_2015_2020"
     port: str | None = None
     baudrate: int = 115200

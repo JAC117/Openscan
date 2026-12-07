@@ -2,7 +2,7 @@
 
 import pytest
 
-from openscan.adapters.virtual_ford import VirtualFordAdapter
+from simulator.virtual_ford import VirtualFordAdapter
 from openscan.database.loader import VehicleDatabase
 from openscan.protocols.isotp import IsoTpReassembler, segment_isotp
 from openscan.protocols.uds import (

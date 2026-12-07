@@ -11,7 +11,6 @@ from typing import Any
 from ..adapters.base import BusFrameEvent, TransportAdapter
 from ..adapters.elm327 import Elm327StnAdapter, list_serial_ports
 from ..adapters.socketcan import SocketCanAdapter, list_socketcan_interfaces
-from ..adapters.virtual_ford import VirtualFordAdapter
 from ..asbuilt.backup import (
     BackupManager,
     BackupMetadata,
@@ -64,6 +63,7 @@ from .models import (
     ScanResponse,
     ServiceProcedureOut,
     ServiceProcedureRunResponse,
+    VehicleProfileSummary,
 )
 
 
@@ -123,18 +123,21 @@ class DiagnosticSessionManager:
     def clear_bus_history(self) -> None:
         self._frame_history.clear()
 
+    def list_profiles(self) -> list[VehicleProfileSummary]:
+        return [
+            VehicleProfileSummary(
+                id=p.id,
+                display_name=p.display_name,
+                make=p.make,
+                model=p.model,
+                platform=p.platform,
+                module_count=len(p.modules),
+            )
+            for p in self.db.list_profiles()
+        ]
+
     def list_adapters(self) -> list[AdapterOption]:
         options: list[AdapterOption] = []
-        for profile in self.db.list_profiles():
-            options.append(
-                AdapterOption(
-                    id=f"virtual:{profile.id}",
-                    adapter_type="virtual",
-                    label=f"Virtual {profile.display_name} Simulator",
-                    description=f"Built-in HS-CAN / MS-CAN ECU simulator ({profile.platform}, {len(profile.modules)} modules)",
-                    profile_id=profile.id,
-                )
-            )
 
         for port in list_serial_ports():
             options.append(
@@ -157,6 +160,17 @@ class DiagnosticSessionManager:
                     channel=iface,
                 )
             )
+
+        # Wi-Fi / TCP ELM327 (OBDLink MX Wi-Fi, Wi-Fi ELM327 dongles, or standalone TCP simulator)
+        options.append(
+            AdapterOption(
+                id="elm327:tcp",
+                adapter_type="elm327",
+                label="ELM327 / STN Wi-Fi / TCP (socket://)",
+                description="Connect to a Wi-Fi/TCP ELM327/STN adapter (e.g. socket://192.168.0.10:35000)",
+                port="socket://127.0.0.1:35000",
+            )
+        )
         return options
 
     def status(self) -> ConnectionStatus:
@@ -187,12 +201,10 @@ class DiagnosticSessionManager:
         self.disconnect()
         profile = self.db.get_profile(profile_id)
 
-        if adapter_type == "virtual":
-            adapter: TransportAdapter = VirtualFordAdapter(profile)
-        elif adapter_type == "elm327":
+        if adapter_type == "elm327":
             if not port:
-                raise ValueError("Serial port is required for ELM327/STN adapter")
-            adapter = Elm327StnAdapter(port=port, baudrate=baudrate)
+                raise ValueError("Serial port or socket:// URL is required for ELM327/STN adapter")
+            adapter: TransportAdapter = Elm327StnAdapter(port=port, baudrate=baudrate)
         elif adapter_type == "socketcan":
             adapter = SocketCanAdapter(channel=channel or "can0")
         else:

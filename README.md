@@ -6,10 +6,11 @@ An open-source, cross-platform Ford, Lincoln, and Mazda automotive diagnostics a
 
 ## Features
 
-- **Pluggable Transport Adapters**:
-  - **Virtual Ford ECU Simulator** (built-in): Full HS-CAN & MS-CAN simulator for Ford F-150, Focus, and Mustang with realistic ISO-TP/UDS responses — test and develop without a car.
-  - **ELM327 / STN11xx / STN2120** (OBDLink EX, vLinker FS): Automatic electronic HS-CAN/MS-CAN switching on STN adapters, serial port auto-discovery.
+- **Hardware Transport Adapters**:
+  - **ELM327 / STN11xx / STN2120** (OBDLink EX, vLinker FS, Wi-Fi ELM327): USB/Bluetooth serial port auto-discovery, Wi-Fi/TCP `socket://` support, and automatic electronic HS-CAN/MS-CAN switching on STN adapters.
   - **Linux SocketCAN** (`can0` / `vcan0`): Direct CAN interface support with pure-Python ISO-TP framing.
+- **Standalone ECU Simulator (Separate Utility)**:
+  - Runs independently via `openscan_sim.py` / `launch_simulator.bat` as an ELM327/STN2120 TCP bridge (`socket://127.0.0.1:35000`) for testing without a physical vehicle.
 - **Dual-Mode As-Built Editor**:
   - **Plain-English Editor**: Searchable, categorized toggles & dropdowns powered by a schema-validated community YAML database.
   - **As-Built Hex Editor**: Authentic `726-27-01 | 0100 | 0001 | 0057` tabular hex grid with real-time Ford checksum calculation and diff highlighting.

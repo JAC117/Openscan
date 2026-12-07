@@ -1,4 +1,4 @@
-"""Built-in Virtual Ford ECU Simulator supporting HS-CAN, MS-CAN, ISO-TP, UDS, DTCs, Live Data, and Routines."""
+"""Standalone Virtual Ford ECU Simulator supporting HS-CAN, MS-CAN, ISO-TP, UDS, DTCs, Live Data, and Routines."""
 
 from __future__ import annotations
 
@@ -6,10 +6,11 @@ from dataclasses import dataclass, field
 import math
 import time
 
-from ..database.loader import ModuleDefinition, VehicleProfile
-from ..diagnostics.dtc import encode_dtc_code
-from ..protocols.isotp import FlowControlFrame, IsoTpReassembler, segment_isotp
-from ..protocols.uds import (
+from openscan.adapters.base import TransportAdapter
+from openscan.database.loader import ModuleDefinition, VehicleProfile
+from openscan.diagnostics.dtc import encode_dtc_code
+from openscan.protocols.isotp import FlowControlFrame, IsoTpReassembler, segment_isotp
+from openscan.protocols.uds import (
     DID_PART_NUMBER,
     DID_STRATEGY,
     DID_VIN,
@@ -25,7 +26,6 @@ from ..protocols.uds import (
     SID_TESTER_PRESENT,
     SID_WRITE_DATA_BY_IDENTIFIER,
 )
-from .base import TransportAdapter
 
 # Initial realistic DTCs seeded per module acronym: (code, ftb, status_byte)
 _INITIAL_MODULE_DTCS: dict[str, list[tuple[str, str, int]]] = {
@@ -70,29 +70,29 @@ class _SimulatedEcu:
         acronym = self.definition.acronym
 
         if acronym == "BCM":
-            if did == 0x4028:  # Battery Voltage (scale 0.01 -> ~14.15V - 14.35V)
+            if did == 0x4028:
                 val = int(round((14.25 + 0.12 * math.sin(t * 0.7)) / 0.01))
                 return val.to_bytes(2, "big")
-            if did == 0x4005:  # Ambient Temp (scale 0.5, offset -40 -> ~21.5°C)
+            if did == 0x4005:
                 temp_c = 21.5 + 0.5 * math.sin(t * 0.15)
                 val = int(round((temp_c + 40.0) / 0.5))
                 return bytes([max(0, min(255, val))])
-            if did == 0x4029:  # Battery SOC (%)
+            if did == 0x4029:
                 soc = 96 if self.bms_age_days == 0 else int(round(82 + 2 * math.sin(t * 0.2)))
                 return bytes([max(0, min(100, soc))])
 
         if acronym == "IPC":
-            if did == 0xF40C:  # Engine RPM (scale 0.25 -> idle ~760 RPM + occasional rev to 2100)
+            if did == 0xF40C:
                 rpm = 780.0 + 180.0 * math.sin(t * 0.9) + 520.0 * max(0.0, math.sin(t * 0.35)) ** 3
                 val = int(round(rpm / 0.25))
                 return val.to_bytes(2, "big")
-            if did == 0xF40D:  # Vehicle Speed (km/h)
+            if did == 0xF40D:
                 spd = int(round(48.0 + 28.0 * math.sin(t * 0.25)))
                 return bytes([max(0, min(255, spd))])
-            if did == 0xF405:  # Engine Coolant Temp (offset -40 -> ~89°C)
+            if did == 0xF405:
                 temp_c = 89.0 + 2.5 * math.sin(t * 0.18)
                 return bytes([max(0, min(255, int(round(temp_c + 40.0))))])
-            if did == 0x1E1C:  # Trans Fluid Temp (scale 0.5, offset -40 -> ~78°C)
+            if did == 0x1E1C:
                 temp_c = 78.0 + 3.0 * math.sin(t * 0.12)
                 return bytes([max(0, min(255, int(round((temp_c + 40.0) / 0.5))))])
 
@@ -158,11 +158,10 @@ class _SimulatedEcu:
             rid = (payload[2] << 8) | payload[3]
             if sub != 0x01:
                 return bytes([SID_NEGATIVE_RESPONSE, sid, 0x12])
-            if rid == 0x0202:  # KOEO On-Demand Self-Test
-                # Return status byte: 0x00 = Passed, 0x01 = Completed with DTCs present
+            if rid == 0x0202:
                 status = 0x01 if self.dtcs else 0x00
                 return bytes([sid + 0x40, sub, payload[2], payload[3], status, len(self.dtcs)])
-            if rid == 0x2005 and self.definition.acronym == "BCM":  # BMS Reset
+            if rid == 0x2005 and self.definition.acronym == "BCM":
                 if self.session != SESSION_EXTENDED:
                     return bytes([SID_NEGATIVE_RESPONSE, sid, 0x7F])
                 self.bms_age_days = 0
