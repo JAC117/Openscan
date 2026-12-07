@@ -35,8 +35,8 @@
           "acronym": { "type": "string", "pattern": "^[A-Z0-9_-]{2,10}$" },
           "name": { "type": "string", "minLength": 1 },
           "bus": { "type": "string", "enum": ["HS-CAN", "MS-CAN"] },
-          "tx_id": { "type": "integer", "minimum": 1792, "maximum": 2047 },
-          "rx_id": { "type": "integer", "minimum": 1792, "maximum": 2047 },
+          "tx_id": { "type": "integer", "minimum": 1536, "maximum": 2047 },
+          "rx_id": { "type": "integer", "minimum": 1536, "maximum": 2047 },
           "part_number": { "type": "string", "minLength": 1 },
           "strategy": { "type": "string", "minLength": 1 },
           "asbuilt_blocks": {
@@ -47,7 +47,7 @@
               "required": ["block", "did", "data_length", "default_hex"],
               "additionalProperties": false,
               "properties": {
-                "block": { "type": "string", "pattern": "^[0-9A-F]{3}-[0-9A-F]{2}-[0-9A-F]{2}$" },
+                "block": { "type": "string", "pattern": "^[0-9A-F]{3}-[0-9A-F]{2,3}-[0-9A-F]{2,3}$" },
                 "did": { "type": "integer", "minimum": 0, "maximum": 65535 },
                 "data_length": { "type": "integer", "minimum": 1, "maximum": 64 },
                 "default_hex": { "type": "string", "pattern": "^[0-9A-Fa-f ]+$" },

@@ -5,24 +5,28 @@ from __future__ import annotations
 from dataclasses import dataclass
 import re
 
-BLOCK_LABEL_RE = re.compile(r"^([0-9A-Fa-f]{3})-([0-9A-Fa-f]{2})-([0-9A-Fa-f]{2})$")
+# Supports standard 2-digit and extended 3-digit Ford block/line numbers
+# (e.g. '726-27-01', '703-162-01', '706-29-201', '6F0-01-01').
+BLOCK_LABEL_RE = re.compile(r"^([0-9A-Fa-f]{3})-([0-9A-Fa-f]{2,3})-([0-9A-Fa-f]{2,3})$")
 
 
 @dataclass(frozen=True)
 class BlockAddress:
-    """Parsed Ford As-Built block address (MMM-BB-LL)."""
+    """Parsed Ford As-Built block address (MMM-BB-LL or MMM-BBB-LLL)."""
 
     module_id: int
     block: int
     line: int
+    block_str: str
+    line_str: str
 
     @property
     def label(self) -> str:
-        return f"{self.module_id:03X}-{self.block:02X}-{self.line:02X}"
+        return f"{self.module_id:03X}-{self.block_str}-{self.line_str}"
 
     @property
     def compact(self) -> str:
-        return f"{self.module_id:03X}{self.block:02X}{self.line:02X}"
+        return f"{self.module_id:03X}{self.block_str}{self.line_str}"
 
 
 @dataclass(frozen=True)
@@ -36,19 +40,24 @@ class ChecksumResult:
 
 
 def parse_block_label(label: str) -> BlockAddress:
-    """Parse a Ford As-Built block label such as '726-27-01'."""
+    """Parse a Ford As-Built block label such as '726-27-01' or '703-162-01'."""
     match = BLOCK_LABEL_RE.match(label.strip())
     if not match:
         raise ValueError(f"Invalid Ford As-Built block label: {label!r}")
+    mod_str = match.group(1).upper()
+    blk_str = match.group(2).upper()
+    line_str = match.group(3).upper()
     return BlockAddress(
-        module_id=int(match.group(1), 16),
-        block=int(match.group(2), 16),
-        line=int(match.group(3), 16),
+        module_id=int(mod_str, 16),
+        block=int(blk_str, 16),
+        line=int(line_str, 16),
+        block_str=blk_str,
+        line_str=line_str,
     )
 
 
 def calculate_checksum(module_id: int, block: int, line: int, data: bytes) -> int:
-    """Compute the 1-byte Ford As-Built checksum.
+    """Compute the 1-byte Ford As-Built checksum for standard 2-digit block/line IDs.
 
     CS = ((module_id >> 8) + (module_id & 0xFF) + block + line + sum(data)) & 0xFF
     """
@@ -58,9 +67,18 @@ def calculate_checksum(module_id: int, block: int, line: int, data: bytes) -> in
 
 
 def calculate_checksum_for_label(label: str, data: bytes) -> int:
-    """Compute checksum directly from a 'MMM-BB-LL' block label and payload bytes."""
+    """Compute the exact Ford/FORScan 1-byte checksum for any 2- or 3-digit block label.
+
+    Constructs '0<MMM><BB(B)><LL(L)><DATA_HEX>' capped at 18 hex characters (9 bytes)
+    and sums each 2-char hex chunk (including a trailing single nibble if < 18 chars).
+    For standard 2-digit blocks/lines this is identical to calculate_checksum(), while
+    also matching FORScan's exact behavior on 3-digit blocks (e.g. AWD 703-162-01,
+    TCM 7E1-165-52) and 3-digit lines (e.g. IPMA 706-29-201).
+    """
     addr = parse_block_label(label)
-    return calculate_checksum(addr.module_id, addr.block, addr.line, data)
+    s = f"0{addr.module_id:03X}{addr.block_str}{addr.line_str}{data.hex().upper()}"[:18]
+    total = sum(int(s[i : i + 2], 16) for i in range(0, len(s), 2))
+    return total & 0xFF
 
 
 def append_checksum(label: str, data: bytes) -> bytes:

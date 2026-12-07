@@ -87,3 +87,30 @@ def test_forscan_g_prefix_real_world_abt() -> None:
     assert parsed.blocks[1].data == bytes.fromhex("01")
     assert parsed.blocks[4].data == bytes.fromhex("00")
 
+
+def test_three_digit_blocks_and_lines_checksums() -> None:
+    """Verify 3-digit block numbers (AWD 703-162-01, TCM 7E1-165-52), 3-digit lines (IPMA 706-29-201), and BCMC 6F0."""
+    sample = (
+        ";AWD Block 162 & 163\r\n"
+        "703Q2G1000000000050\r\n"
+        "703Q3G1310000000073\r\n"
+        "703Q3G30000000404C0\r\n"
+        ";TCM 1-byte line\r\n"
+        "7E1Q5J4397F\r\n"
+        ";IPMA 3-digit line 201 (4-byte)\r\n"
+        "706HDS9000000D376\r\n"
+        ";BCMC 0x6F0\r\n"
+        "6F0G1G10000000000F8\r\n"
+    )
+    parsed = parse_asbuilt_auto(sample, filename="MNARXXMAWRSR38573_AWD_20260604_160705.abt")
+    assert [b.label for b in parsed.blocks] == [
+        "703-162-01",
+        "703-163-01",
+        "703-163-03",
+        "7E1-165-52",
+        "706-29-201",
+        "6F0-01-01",
+    ]
+    assert all(b.checksum_valid for b in parsed.blocks)
+
+

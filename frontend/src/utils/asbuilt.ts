@@ -14,18 +14,14 @@ export function bytesToHex(bytes: number[]): string {
 }
 
 export function calculateFordChecksum(blockLabel: string, dataHex: string): string {
-  const parts = blockLabel.split("-");
+  const parts = blockLabel.trim().toUpperCase().split("-");
   if (parts.length !== 3) return "??";
-  const modId = parseInt(parts[0], 16);
-  const block = parseInt(parts[1], 16);
-  const line = parseInt(parts[2], 16);
-  const dataBytes = hexToBytes(dataHex);
-  const sum =
-    ((modId >> 8) & 0xff) +
-    (modId & 0xff) +
-    (block & 0xff) +
-    (line & 0xff) +
-    dataBytes.reduce((acc, b) => acc + b, 0);
+  const cleanData = dataHex.replace(/[\s\-_]+/g, "").toUpperCase();
+  const s = `0${parts[0]}${parts[1]}${parts[2]}${cleanData}`.slice(0, 18);
+  let sum = 0;
+  for (let i = 0; i < s.length; i += 2) {
+    sum += parseInt(s.slice(i, i + 2), 16);
+  }
   return (sum & 0xff).toString(16).padStart(2, "0").toUpperCase();
 }
 

@@ -93,16 +93,16 @@ def _decode_abt_compact_header(header7: str) -> str:
     line_lo = int(header7[6], 16)
 
     if blk_is_g:
-        # G-prefix encodes the 1-based block index in hex (e.g. H0 = 0x10 = decimal 16),
-        # which Ford As-Built notation represents as decimal/BCD '16' (0x16 in checksum).
+        # G-prefix encodes the 1-based block index in hex (e.g. H0=16, Q2=162),
+        # which Ford As-Built notation displays in decimal ('16', '162').
         blk_dec = (blk_hi << 4) | blk_lo
-        blk_str = f"{blk_dec:02d}" if blk_dec < 100 else f"{blk_dec:02X}"
+        blk_str = f"{blk_dec:02d}"
     else:
         blk_str = f"{header7[3:5].upper()}"
 
     if line_is_g:
         line_dec = (line_hi << 4) | line_lo
-        line_str = f"{line_dec:02d}" if line_dec < 100 else f"{line_dec:02X}"
+        line_str = f"{line_dec:02d}"
     else:
         line_str = f"{header7[5:7].upper()}"
 
@@ -113,7 +113,7 @@ def parse_abt(content: str, *, filename: str | None = None) -> ParsedAsBuiltFile
     """Parse a FORScan native .abt text backup file.
 
     Supports:
-    - FORScan 2.3.x+ G-prefix format:  726G1G1010101000133  (with ;Block N comments)
+    - FORScan 2.3.x+ G-prefix format:  726G1G1010101000133, 703Q2G1000000000050
     - Classic compact format:          726010100000000002F
     - Hyphenated format:               726-01-01 0000 0000 002F
     """
@@ -133,10 +133,11 @@ def parse_abt(content: str, *, filename: str | None = None) -> ParsedAsBuiltFile
                 vin = comment.split(":", 1)[1].strip()
             continue
 
-        # Handle hyphenated format: 726-27-01 0101 0001 0058
-        if len(line) >= 9 and line[3] == "-" and line[6] == "-":
-            label = line[:9].upper()
-            payload_str = line[9:].lstrip(": ")
+        # Handle hyphenated format: 726-27-01 0101 0001 0058 or 703-162-01 0000 0000 0050
+        first_token = line.split(None, 1)[0].rstrip(":")
+        if "-" in first_token and len(line.split(None, 1)) == 2:
+            label = first_token.upper()
+            payload_str = line.split(None, 1)[1].lstrip(": ")
             raw_with_cs = parse_hex_string(payload_str)
         else:
             compact = line.replace(" ", "").upper()
