@@ -31,7 +31,7 @@ export interface ConnectionStatus {
 export interface DiscoveredModule {
   acronym: string;
   name: string;
-  bus: "HS-CAN" | "MS-CAN";
+  bus: "HS-CAN" | "HS2-CAN" | "MS-CAN";
   tx_id: string;
   rx_id: string;
   part_number: string;
@@ -86,7 +86,7 @@ export interface ReferenceParameter {
 export interface ModuleAsBuilt {
   acronym: string;
   name: string;
-  bus: "HS-CAN" | "MS-CAN";
+  bus: "HS-CAN" | "HS2-CAN" | "MS-CAN";
   tx_id: string;
   part_number: string;
   strategy: string;
@@ -158,7 +158,7 @@ export interface ParseFileResponse {
 export interface BusFrameEvent {
   timestamp: string;
   direction: "TX" | "RX";
-  bus: "HS-CAN" | "MS-CAN";
+  bus: "HS-CAN" | "HS2-CAN" | "MS-CAN";
   can_id: string;
   data_hex: string;
   uds_summary: string;
@@ -241,8 +241,8 @@ export interface ServiceProcedureRunResponse {
 export interface MasterBackupModuleResult {
   acronym: string;
   name: string;
-  bus: "HS-CAN" | "MS-CAN";
-  status: "saved" | "error";
+  bus: "HS-CAN" | "HS2-CAN" | "MS-CAN";
+  status: "saved" | "skipped" | "error";
   block_count: number;
   filename?: string | null;
   error?: string | null;

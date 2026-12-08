@@ -94,6 +94,7 @@ class DiagnosticSessionManager:
         self.vin: str | None = None
         self.write_enabled: bool = False
         self.discovered: dict[str, DiscoveredModule] = {}
+        self._fully_probed_modules: set[str] = set()
         self._lock = threading.RLock()
 
         # Bus monitor ring buffer & async WebSocket subscribers
@@ -232,6 +233,7 @@ class DiagnosticSessionManager:
             self.write_enabled = False
             self.vin = None
             self.discovered.clear()
+            self._fully_probed_modules.clear()
             return self.status()
 
     def disconnect(self) -> ConnectionStatus:
@@ -247,6 +249,7 @@ class DiagnosticSessionManager:
             self.vin = None
             self.write_enabled = False
             self.discovered.clear()
+            self._fully_probed_modules.clear()
             return self.status()
 
     def set_write_enabled(self, enabled: bool) -> ConnectionStatus:
@@ -269,6 +272,14 @@ class DiagnosticSessionManager:
             raise RuntimeError("Could not identify connected vehicle")
         return adapter, uds, self.active_profile
 
+    @staticmethod
+    def _is_simulator_adapter(adapter: TransportAdapter) -> bool:
+        """Detect whether the connected transport is the Openscan virtual/TCP simulator."""
+        info = adapter.info()
+        fw = (info.get("firmware") or "").upper()
+        name = (info.get("name") or "").upper()
+        return adapter.adapter_type == "virtual" or "SIM" in fw or "VIRTUAL" in fw or "VIRTUAL" in name
+
     def _probe_vin(self, adapter: TransportAdapter, uds: UdsClient) -> str | None:
         """Probe standard Ford HS-CAN modules (BCM, PCM, IPC, APIM) for DID 0xF190 (VIN)."""
         adapter.set_bus("HS-CAN")
@@ -285,7 +296,7 @@ class DiagnosticSessionManager:
     def _read_dynamic_block_defs(
         self, uds: UdsClient, tx_id: int, rx_id: int, fallback: list[AsBuiltBlockDefinition]
     ) -> list[AsBuiltBlockDefinition]:
-        """Read optional paged As-Built block manifest (DID 0xF1F0+) if advertised by ECU."""
+        """Read optional paged As-Built block manifest (DID 0xF1F0+) if advertised by simulator ECU."""
         entries: list[str] = []
         for page in range(16):
             try:
@@ -320,6 +331,8 @@ class DiagnosticSessionManager:
         with self._lock:
             adapter, uds = self._require_adapter()
             self.discovered.clear()
+            self._fully_probed_modules.clear()
+            is_sim = self._is_simulator_adapter(adapter)
 
             # 1. Auto-detect VIN directly from the connected vehicle
             detected_vin = self._probe_vin(adapter, uds)
@@ -344,31 +357,63 @@ class DiagnosticSessionManager:
                         parameters=[],
                     )
 
-            active_modules: list[ModuleDefinition] = []
+            # Choose pins 3 & 11 bus order: prefer MS-CAN first only if matched profile is explicitly MS-CAN,
+            # otherwise prefer HS2-CAN (500 kbps on pins 3/11, used by 2018+ / Next-Gen Ford) before MS-CAN (125 kbps).
+            profile_buses = {m.bus for m in matched_profile.modules} if matched_profile else set()
+            if "MS-CAN" in profile_buses and "HS2-CAN" not in profile_buses:
+                secondary_buses = ("MS-CAN", "HS2-CAN")
+            else:
+                secondary_buses = ("HS2-CAN", "MS-CAN")
 
-            # 2. Scan all HS-CAN & MS-CAN candidate modules
-            for bus in ("HS-CAN", "MS-CAN"):
-                bus_modules = [m for m in candidates_by_tx.values() if m.bus == bus]
-                if not bus_modules:
+            active_modules: list[ModuleDefinition] = []
+            found_tx_ids: set[int] = set()
+            pins_3_11_found = False
+
+            # 2. Scan HS-CAN (pins 6/14, 500k), then pins 3/11 (HS2-CAN 500k and/or MS-CAN 125k).
+            # Every unfound candidate is probed across buses because modern Fords move modules
+            # (e.g. APIM, IPC, RCM, SCCM, TCU) from HS-CAN onto HS2-CAN.
+            for bus in ("HS-CAN", *secondary_buses):
+                if bus in ("HS2-CAN", "MS-CAN") and pins_3_11_found and not is_sim:
+                    # Physical OBD pins 3 & 11 run at a single speed (500k HS2-CAN OR 125k MS-CAN)
                     continue
+
+                remaining = [
+                    mod for tx_id, mod in candidates_by_tx.items() if tx_id not in found_tx_ids
+                ]
+                if not remaining:
+                    break
+
+                # Prioritize modules expected on this bus first
+                remaining.sort(key=lambda m: (0 if m.bus == bus else 1, m.tx_id))
                 adapter.set_bus(bus)
-                for mod in bus_modules:
+                found_on_this_bus = 0
+
+                for mod in remaining:
                     try:
                         part_str = mod.part_number
                         strat_str = mod.strategy
                         responded = False
 
                         try:
-                            part_raw = uds.read_data_by_identifier(mod.tx_id, mod.rx_id, DID_PART_NUMBER)
-                            part_str = part_raw.decode("ascii", errors="ignore").strip("\x00 ") or part_str
+                            part_raw = uds.read_data_by_identifier(
+                                mod.tx_id, mod.rx_id, DID_PART_NUMBER
+                            )
+                            part_str = (
+                                part_raw.decode("ascii", errors="ignore").strip("\x00 ") or part_str
+                            )
                             responded = True
                         except UdsNegativeResponseError:
                             # Module IS alive on the bus even if it doesn't support 0xF113
                             responded = True
 
                         try:
-                            strat_raw = uds.read_data_by_identifier(mod.tx_id, mod.rx_id, DID_STRATEGY)
-                            strat_str = strat_raw.decode("ascii", errors="ignore").strip("\x00 ") or strat_str
+                            strat_raw = uds.read_data_by_identifier(
+                                mod.tx_id, mod.rx_id, DID_STRATEGY
+                            )
+                            strat_str = (
+                                strat_raw.decode("ascii", errors="ignore").strip("\x00 ")
+                                or strat_str
+                            )
                             responded = True
                         except UdsNegativeResponseError:
                             responded = True
@@ -379,6 +424,9 @@ class DiagnosticSessionManager:
                         if not responded:
                             continue
 
+                        found_tx_ids.add(mod.tx_id)
+                        found_on_this_bus += 1
+
                         if detected_vin is None:
                             try:
                                 vin_raw = uds.read_data_by_identifier(mod.tx_id, mod.rx_id, DID_VIN)
@@ -388,13 +436,17 @@ class DiagnosticSessionManager:
                             except Exception:
                                 pass
 
-                        block_defs = self._read_dynamic_block_defs(
-                            uds, mod.tx_id, mod.rx_id, mod.asbuilt_blocks
+                        block_defs = (
+                            self._read_dynamic_block_defs(
+                                uds, mod.tx_id, mod.rx_id, mod.asbuilt_blocks
+                            )
+                            if is_sim
+                            else mod.asbuilt_blocks
                         )
                         resolved_mod = ModuleDefinition(
                             acronym=mod.acronym,
                             name=mod.name,
-                            bus=mod.bus,
+                            bus=bus,  # Record the actual CAN bus where this ECU responded
                             tx_id=mod.tx_id,
                             rx_id=mod.rx_id,
                             part_number=part_str,
@@ -417,6 +469,9 @@ class DiagnosticSessionManager:
                         self.discovered[resolved_mod.acronym] = disc
                     except Exception:
                         continue
+
+                if bus in ("HS2-CAN", "MS-CAN") and found_on_this_bus > 0:
+                    pins_3_11_found = True
 
             if matched_profile is None and detected_vin:
                 matched_profile = self.db.match_profile_by_vin(detected_vin)
@@ -550,26 +605,32 @@ class DiagnosticSessionManager:
         return target
 
     def _probe_standard_ford_dids(
-        self, uds: UdsClient, mod: ModuleDefinition
-    ) -> tuple[list[AsBuiltBlockDefinition], dict[str, bytes]]:
-        """Auto-discover live Ford As-Built DIDs (0xDE00..0xDE65 and 0xDEA1..0xDEA8) on real ECUs."""
-        discovered_defs: list[AsBuiltBlockDefinition] = []
-        live: dict[str, bytes] = {}
+        self,
+        uds: UdsClient,
+        mod: ModuleDefinition,
+        already_read: dict[int, bytes] | None = None,
+    ) -> dict[int, bytes]:
+        """Auto-discover all live Ford As-Built DIDs (0xDE00..0xDE7F and 0xDEA0..0xDEAF) on real ECUs."""
+        known = already_read or {}
+        found_raw: dict[int, bytes] = {}
         ranges = (
-            range(0xDE00, 0xDE66),  # Standard Blocks 1..102
-            range(0xDEA1, 0xDEA9),  # AWD / TCM Blocks 162..169
+            range(0xDE00, 0xDE80),  # Standard Blocks 1..128
+            range(0xDEA0, 0xDEB0),  # AWD / TCM Blocks 161..176
         )
         for did_range in ranges:
             consecutive_misses = 0
             found_in_range = False
             for did in did_range:
-                try:
-                    raw = uds.read_data_by_identifier(mod.tx_id, mod.rx_id, did)
+                if did in known:
+                    found_raw[did] = known[did]
                     consecutive_misses = 0
                     found_in_range = True
-                    for blk_def, chunk in self._split_did_into_lines(mod.tx_id, did, raw, []):
-                        discovered_defs.append(blk_def)
-                        live[blk_def.block] = chunk
+                    continue
+                try:
+                    raw = uds.read_data_by_identifier(mod.tx_id, mod.rx_id, did)
+                    found_raw[did] = raw
+                    consecutive_misses = 0
+                    found_in_range = True
                 except UdsNegativeResponseError:
                     consecutive_misses += 1
                     # Stop quickly if the start of a range isn't supported, or after 4 misses post-hit
@@ -579,36 +640,46 @@ class DiagnosticSessionManager:
                         break
                 except TimeoutError:
                     break
-        return discovered_defs, live
+        return found_raw
 
     def _read_module_live_blocks(self, mod: ModuleDefinition) -> dict[str, bytes]:
         with self._lock:
             adapter, uds, _ = self._require_connected()
             adapter.set_bus(mod.bus)
-            live: dict[str, bytes] = {}
-            resolved_defs: list[AsBuiltBlockDefinition] = []
+            is_sim = self._is_simulator_adapter(adapter)
+            mod_key = mod.acronym.upper()
 
             # Group configured blocks by unique DID so multi-line DIDs are read once
             by_did: dict[int, list[AsBuiltBlockDefinition]] = {}
             for blk in mod.asbuilt_blocks:
                 by_did.setdefault(blk.did, []).append(blk)
 
-            for did, blk_list in by_did.items():
+            raw_by_did: dict[int, bytes] = {}
+            for did in by_did:
                 try:
-                    raw = uds.read_data_by_identifier(mod.tx_id, mod.rx_id, did)
+                    raw_by_did[did] = uds.read_data_by_identifier(mod.tx_id, mod.rx_id, did)
                 except UdsNegativeResponseError:
                     # Skip DIDs unsupported on this vehicle trim/calibration (e.g. NRC 0x31)
                     continue
+
+            # Sweep all standard Ford 0xDE00+ / 0xDEA0+ DIDs if:
+            # - no starter DIDs succeeded (or module had none), OR
+            # - connected to a real vehicle ECU that hasn't been fully probed yet this session
+            should_probe = (not raw_by_did) or (not is_sim and mod_key not in self._fully_probed_modules)
+            if should_probe:
+                probed_raw = self._probe_standard_ford_dids(uds, mod, already_read=raw_by_did)
+                raw_by_did.update(probed_raw)
+                self._fully_probed_modules.add(mod_key)
+
+            # Build ordered As-Built lines, preserving configured YAML descriptions where available
+            live: dict[str, bytes] = {}
+            resolved_defs: list[AsBuiltBlockDefinition] = []
+            for did in sorted(raw_by_did.keys()):
+                raw = raw_by_did[did]
+                blk_list = by_did.get(did, [])
                 for blk_def, chunk in self._split_did_into_lines(mod.tx_id, did, raw, blk_list):
                     resolved_defs.append(blk_def)
                     live[blk_def.block] = chunk
-
-            # If no starter DIDs succeeded (or module had none), auto-probe standard Ford 0xDE00+ DIDs
-            if not live:
-                probed_defs, probed_live = self._probe_standard_ford_dids(uds, mod)
-                if probed_live:
-                    resolved_defs = probed_defs
-                    live = probed_live
 
             if resolved_defs and [b.block for b in resolved_defs] != [
                 b.block for b in mod.asbuilt_blocks
@@ -922,7 +993,7 @@ class DiagnosticSessionManager:
 
             scanned: list[str] = []
             all_dtcs: list[DtcRecordOut] = []
-            for bus in ("HS-CAN", "MS-CAN"):
+            for bus in ("HS-CAN", "HS2-CAN", "MS-CAN"):
                 bus_mods = [m for m in target_modules if m.bus == bus]
                 if not bus_mods:
                     continue
@@ -954,7 +1025,7 @@ class DiagnosticSessionManager:
                 raise KeyError(f"Module {module_acronym} not found in profile {profile.id}")
 
             cleared: list[str] = []
-            for bus in ("HS-CAN", "MS-CAN"):
+            for bus in ("HS-CAN", "HS2-CAN", "MS-CAN"):
                 bus_mods = [m for m in target_modules if m.bus == bus]
                 if not bus_mods:
                     continue
@@ -1115,11 +1186,13 @@ class DiagnosticSessionManager:
         )
 
     def run_master_backup(self) -> MasterBackupOut:
-        """Systematically scan all discovered HS-CAN & MS-CAN modules and save every .abt + ZIP archive."""
+        """Systematically scan all discovered HS-CAN, HS2-CAN & MS-CAN modules and save every .abt + ZIP archive."""
         with self._lock:
             adapter, uds, profile = self._require_connected()
             if not self.discovered:
                 self.scan_vehicle()
+                assert self.active_profile is not None
+                profile = self.active_profile
 
             target_modules = (
                 [m for m in profile.modules if m.acronym in self.discovered]
@@ -1130,7 +1203,7 @@ class DiagnosticSessionManager:
             vin = self.vin or profile.sample_vin
             payloads: list[tuple[MasterBackupModuleResult, dict[str, bytes] | None]] = []
 
-            for bus in ("HS-CAN", "MS-CAN"):
+            for bus in ("HS-CAN", "HS2-CAN", "MS-CAN"):
                 bus_mods = [m for m in target_modules if m.bus == bus]
                 if not bus_mods:
                     continue
@@ -1138,6 +1211,22 @@ class DiagnosticSessionManager:
                 for mod in bus_mods:
                     try:
                         blocks = self._read_module_live_blocks(mod)
+                        if not blocks:
+                            payloads.append(
+                                (
+                                    MasterBackupModuleResult(
+                                        acronym=mod.acronym,
+                                        name=mod.name,
+                                        bus=mod.bus,
+                                        status="skipped",
+                                        block_count=0,
+                                        filename=None,
+                                        error="No As-Built configuration DIDs on this module",
+                                    ),
+                                    None,
+                                )
+                            )
+                            continue
                         payloads.append(
                             (
                                 MasterBackupModuleResult(

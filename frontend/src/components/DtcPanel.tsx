@@ -132,7 +132,7 @@ export function DtcPanel({ onNotify }: DtcPanelProps) {
             No Diagnostic Trouble Codes Present
           </div>
           <p className="text-xs text-slate-400">
-            All scanned HS-CAN and MS-CAN modules report clean fault memory.
+            All scanned HS-CAN, HS2-CAN, and MS-CAN modules report clean fault memory.
           </p>
         </div>
       ) : (

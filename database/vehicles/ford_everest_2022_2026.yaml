@@ -5,7 +5,7 @@ vehicle:
   years: [2022, 2023, 2024, 2025, 2026]
   platform: U704
   sample_vin: MNARXXMAWRPM79915
-  description: Next-Gen Ford Everest (U704 / P703, RHD/LHD) HS-CAN & MS-CAN As-Built profile built from real BdyCM_decoded.txt and vehicle dumps.
+  description: Next-Gen Ford Everest (U704 / P703, RHD/LHD) HS-CAN & HS2-CAN (500 kbps) As-Built profile built from real BdyCM_decoded.txt and vehicle dumps.
 
 modules:
   - acronym: BCM
@@ -318,7 +318,7 @@ modules:
 
   - acronym: APIM
     name: Accessory Protocol Interface Module (SYNC 4A)
-    bus: HS-CAN
+    bus: HS2-CAN
     tx_id: 0x7D0
     rx_id: 0x7D8
     part_number: NU5T-14G670-CE
@@ -353,7 +353,7 @@ modules:
 
   - acronym: IPC
     name: Instrument Panel Cluster
-    bus: HS-CAN
+    bus: HS2-CAN
     tx_id: 0x720
     rx_id: 0x728
     part_number: N1WT-10849-CD
@@ -481,7 +481,7 @@ modules:
 
   - acronym: RCM
     name: Restraints Control Module
-    bus: HS-CAN
+    bus: HS2-CAN
     tx_id: 0x737
     rx_id: 0x73F
     part_number: N1WT-14B321-AE
@@ -493,7 +493,7 @@ modules:
         default_hex: "C7EA E535 F0"
         description: Airbag, Pretensioner & Seatbelt Sensor Configuration
       - block: "737-02-02"
-        did: 0xDE02
+        did: 0xDE01
         data_length: 5
         default_hex: "3EE2 8904 00"
         description: Curtain Airbags & RHD Restraints Configuration
@@ -501,7 +501,7 @@ modules:
 
   - acronym: DDM
     name: Driver Door Module
-    bus: MS-CAN
+    bus: HS2-CAN
     tx_id: 0x740
     rx_id: 0x748
     part_number: N1WT-14B531-AD
@@ -531,7 +531,7 @@ modules:
 
   - acronym: PDM
     name: Passenger Door Module
-    bus: MS-CAN
+    bus: HS2-CAN
     tx_id: 0x741
     rx_id: 0x749
     part_number: N1WT-14B533-AD
@@ -546,7 +546,7 @@ modules:
 
   - acronym: ACM
     name: Audio Control Module
-    bus: MS-CAN
+    bus: HS2-CAN
     tx_id: 0x727
     rx_id: 0x72F
     part_number: N1WT-19C107-CA
@@ -561,7 +561,7 @@ modules:
 
   - acronym: HVAC
     name: Heating Ventilation Air Conditioning
-    bus: MS-CAN
+    bus: HS2-CAN
     tx_id: 0x733
     rx_id: 0x73B
     part_number: N1WT-18C612-AC
@@ -576,7 +576,7 @@ modules:
 
   - acronym: RGTM
     name: Rear Gate Trunk Module
-    bus: MS-CAN
+    bus: HS2-CAN
     tx_id: 0x775
     rx_id: 0x77D
     part_number: N1WT-14B673-AB

@@ -73,7 +73,11 @@ export function BusMonitor({ frames, wsConnected, onClear }: BusMonitorProps) {
                 </span>
                 <span
                   className={
-                    f.bus === "HS-CAN" ? "text-sky-400/90" : "text-violet-400/90"
+                    f.bus === "HS-CAN"
+                      ? "text-sky-400/90"
+                      : f.bus === "HS2-CAN"
+                        ? "text-emerald-400/90"
+                        : "text-violet-400/90"
                   }
                 >
                   {f.bus}

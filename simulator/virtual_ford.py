@@ -209,6 +209,7 @@ class VirtualFordAdapter(TransportAdapter):
         self.profile = profile
         self._ecus_by_bus: dict[str, dict[int, _SimulatedEcu]] = {
             "HS-CAN": {},
+            "HS2-CAN": {},
             "MS-CAN": {},
         }
         for mod in profile.modules:
@@ -224,7 +225,7 @@ class VirtualFordAdapter(TransportAdapter):
         self._connected = False
 
     def set_bus(self, bus: str) -> None:
-        if bus not in ("HS-CAN", "MS-CAN"):
+        if bus not in ("HS-CAN", "HS2-CAN", "MS-CAN"):
             raise ValueError(f"Unsupported CAN bus: {bus}")
         self._current_bus = bus
 

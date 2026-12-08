@@ -204,10 +204,20 @@ def serialize_abt(
     if module_acronym:
         lines.append(f";Module: {module_acronym}")
 
-    for idx, label in enumerate(sorted(blocks.keys()), start=1):
+    def _sort_key(lbl: str) -> tuple[int, int, int, str]:
+        a = parse_block_label(lbl)
+        b_num = int(a.block_str, 10) if a.block_str.isdigit() else a.block
+        l_num = int(a.line_str, 10) if a.line_str.isdigit() else a.line
+        return (a.module_id, b_num, l_num, lbl)
+
+    last_block: str | None = None
+    for label in sorted(blocks.keys(), key=_sort_key):
         addr = parse_block_label(label)
         raw_with_cs = append_checksum(label, blocks[label])
-        lines.append(f";Block {idx}")
+        if addr.block_str != last_block:
+            blk_display = addr.block_str.lstrip("0") or "0"
+            lines.append(f";Block {blk_display}")
+            last_block = addr.block_str
         compact_hdr = _encode_abt_header(label)
         if compact_hdr is not None:
             lines.append(f"{compact_hdr}{raw_with_cs.hex().upper()}")

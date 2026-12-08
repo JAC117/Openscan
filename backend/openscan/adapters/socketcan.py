@@ -60,7 +60,7 @@ class SocketCanAdapter(TransportAdapter):
         self._connected = False
 
     def set_bus(self, bus: str) -> None:
-        if bus not in ("HS-CAN", "MS-CAN"):
+        if bus not in ("HS-CAN", "HS2-CAN", "MS-CAN"):
             raise ValueError(f"Unsupported CAN bus: {bus}")
         self._current_bus = bus
 

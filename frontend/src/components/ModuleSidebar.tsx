@@ -15,6 +15,7 @@ export function ModuleSidebar({
   onSelectModule,
 }: ModuleSidebarProps) {
   const hsModules = modules.filter((m) => m.bus === "HS-CAN");
+  const hs2Modules = modules.filter((m) => m.bus === "HS2-CAN");
   const msModules = modules.filter((m) => m.bus === "MS-CAN");
 
   const renderGroup = (title: string, badgeColor: string, items: DiscoveredModule[]) => {
@@ -79,11 +80,12 @@ export function ModuleSidebar({
 
       {modules.length === 0 ? (
         <div className="rounded-lg border border-dashed border-slate-800 p-4 text-center text-xs text-slate-500">
-          Connect an adapter and scan the vehicle to discover HS-CAN &amp; MS-CAN modules.
+          Connect an adapter and scan the vehicle to discover HS-CAN, HS2-CAN &amp; MS-CAN modules.
         </div>
       ) : (
         <>
           {renderGroup("HS-CAN (500 kbps)", "text-sky-400", hsModules)}
+          {renderGroup("HS2-CAN (500 kbps)", "text-emerald-400", hs2Modules)}
           {renderGroup("MS-CAN (125 kbps)", "text-violet-400", msModules)}
         </>
       )}

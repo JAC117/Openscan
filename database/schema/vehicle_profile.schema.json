@@ -34,7 +34,7 @@
         "properties": {
           "acronym": { "type": "string", "pattern": "^[A-Z0-9_-]{2,10}$" },
           "name": { "type": "string", "minLength": 1 },
-          "bus": { "type": "string", "enum": ["HS-CAN", "MS-CAN"] },
+          "bus": { "type": "string", "enum": ["HS-CAN", "HS2-CAN", "MS-CAN"] },
           "tx_id": { "type": "integer", "minimum": 1536, "maximum": 2047 },
           "rx_id": { "type": "integer", "minimum": 1536, "maximum": 2047 },
           "part_number": { "type": "string", "minLength": 1 },

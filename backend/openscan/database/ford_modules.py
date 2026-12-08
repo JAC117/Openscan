@@ -26,15 +26,18 @@ STANDARD_FORD_MODULES: dict[int, tuple[str, str, str]] = {
     0x754: ("TCU", "Telematic Control Unit Module", "HS-CAN"),
     0x791: ("TRM", "Trailer Module", "HS-CAN"),
     0x725: ("WACM", "Wireless Accessory Charging Module", "HS-CAN"),
-    # MS-CAN (125 kbps)
+    # MS-CAN (125 kbps) / HS2-CAN (500 kbps on pins 3 & 11 for 2018+ / Next-Gen Ford)
     0x740: ("DDM", "Driver Door Module", "MS-CAN"),
     0x741: ("PDM", "Passenger Door Module", "MS-CAN"),
     0x744: ("DSM", "Driver Seat Module", "MS-CAN"),
     0x727: ("ACM", "Audio Control Module", "MS-CAN"),
     0x733: ("HVAC", "Heating Ventilation Air Conditioning", "MS-CAN"),
+    0x785: ("RHVAC", "Rear Heating Ventilation Air Conditioning", "HS2-CAN"),
     0x7A7: ("FCIM", "Front Controls Interface Module", "MS-CAN"),
     0x775: ("RGTM", "Rear Gate Trunk Module", "MS-CAN"),
     0x751: ("RTM", "Radio Transceiver Module", "MS-CAN"),
+    0x765: ("OCS", "Occupant Classification System Module", "HS2-CAN"),
+    0x732: ("GSM", "Gear Shift Module", "HS2-CAN"),
 }
 
 # Optional UDS DID used by the standalone simulator to advertise dynamic uploaded As-Built block tables

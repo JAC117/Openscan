@@ -45,7 +45,7 @@ class Elm327StnAdapter(TransportAdapter):
         self._user1_mscan_configured: bool = False
         self._active_pair: tuple[int, int] | None = None
 
-    def _send_at(self, cmd: str, wait: float = 0.05) -> str:
+    def _send_at(self, cmd: str, wait: float = 0.05, max_total_wait: float | None = None) -> str:
         if self._serial is None:
             raise RuntimeError("Serial port not open")
         self._serial.reset_input_buffer()
@@ -53,7 +53,24 @@ class Elm327StnAdapter(TransportAdapter):
         self._serial.flush()
         if wait > 0 and "://" not in self.port:
             time.sleep(wait)
-        raw = self._serial.read_until(b">").decode("ascii", errors="ignore")
+
+        # Read until '>' prompt. For large multi-frame ISO-TP responses (e.g. IPMA ~1 KB / 145 frames),
+        # keep reading as long as new bytes continue to arrive rather than truncating at one read timeout.
+        limit = max_total_wait if max_total_wait is not None else max(self.timeout * 5.0, 10.0)
+        deadline = time.monotonic() + limit
+        chunks: list[bytes] = []
+        while True:
+            chunk = self._serial.read_until(b">")
+            if chunk:
+                chunks.append(chunk)
+                if chunk.endswith(b">"):
+                    break
+            else:
+                break
+            if time.monotonic() >= deadline:
+                break
+
+        raw = b"".join(chunks).decode("ascii", errors="ignore")
         return raw.replace("\r", "\n").replace(">", "").strip()
 
     def _probe_serial_baudrate(self) -> tuple[Any, int, str]:
@@ -160,17 +177,25 @@ class Elm327StnAdapter(TransportAdapter):
     def set_bus(self, bus: str) -> None:
         if not self._connected:
             raise RuntimeError("Adapter not connected")
-        if bus not in ("HS-CAN", "MS-CAN"):
+        if bus not in ("HS-CAN", "HS2-CAN", "MS-CAN"):
             raise ValueError(f"Unsupported CAN bus: {bus}")
         if bus == self._current_bus:
             return
 
         if self._is_stn:
-            # STN protocol 33 = ISO 15765 HS-CAN 500k 11-bit; 53 = MS-CAN 125k 11-bit
-            self._send_at("STP33" if bus == "HS-CAN" else "STP53")
+            # STN protocol 33 = HS-CAN (pins 6/14, 500 kbps, 11-bit)
+            # STN protocol 53 = pins 3/11 (default 125 kbps MS-CAN); STPBR 500000 switches pins 3/11 to 500 kbps HS2-CAN
+            if bus == "HS-CAN":
+                self._send_at("STP33")
+            elif bus == "HS2-CAN":
+                self._send_at("STP53")
+                self._send_at("STPBR 500000")
+            else:
+                self._send_at("STP53")
+                self._send_at("STPBR 125000")
         else:
             # Standard ELM327 fallback (assumes manual HS/MS toggle switch on cable)
-            if bus == "HS-CAN":
+            if bus in ("HS-CAN", "HS2-CAN"):
                 self._send_at("ATSP6")
             else:
                 # Configure User1 CAN (11-bit ID, 125 kbps = SV 81) before selecting ATSPB

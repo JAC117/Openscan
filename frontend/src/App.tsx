@@ -152,6 +152,9 @@ export function App() {
         ...prev,
         [data.acronym]: prev[data.acronym] ?? liveMap,
       }));
+      setModules((prev) =>
+        prev.map((m) => (m.acronym === data.acronym ? { ...m, block_count: data.blocks.length } : m))
+      );
       const status = await api.getConnection();
       setConnection(status);
     } catch (err) {
@@ -180,7 +183,7 @@ export function App() {
       setConnection(status);
       showToast(
         "success",
-        `Connected to ${scan.vehicle_name} (VIN ${scan.vin}) — discovered ${scan.modules.length} modules across HS-CAN & MS-CAN.`
+        `Connected to ${scan.vehicle_name} (VIN ${scan.vin}) — discovered ${scan.modules.length} modules across HS-CAN, HS2-CAN & MS-CAN.`
       );
       if (scan.modules.length > 0) {
         await loadModule(scan.modules[0].acronym);
@@ -188,6 +191,12 @@ export function App() {
       if (autoBackupOnConnect) {
         const master = await api.runMasterBackup();
         setLatestMasterBackup(master);
+        setModules((prev) =>
+          prev.map((m) => {
+            const backed = master.modules.find((bm) => bm.acronym === m.acronym);
+            return backed ? { ...m, block_count: backed.block_count } : m;
+          })
+        );
         showToast(
           "success",
           `Connected to ${scan.vehicle_name} & auto-saved Master Backup (${master.module_count} modules, ${master.total_blocks} blocks).`
@@ -425,9 +434,9 @@ export function App() {
                 </h2>
                 <p className="text-xs leading-relaxed text-slate-400">
                   Select your connected <strong>ELM327 / STN USB, Bluetooth, Wi-Fi/TCP</strong>{" "}
-                  (OBDLink EX, vLinker FS) or <strong>Linux SocketCAN</strong> adapter and vehicle
-                  profile in the top bar, then click <strong>Connect &amp; Scan</strong> to discover
-                  HS-CAN &amp; MS-CAN modules.
+                  (OBDLink EX, vLinker FS) or <strong>Linux SocketCAN</strong> adapter in the top
+                  bar, then click <strong>Connect &amp; Scan</strong> to discover HS-CAN, HS2-CAN
+                  &amp; MS-CAN modules.
                 </p>
               </div>
             </div>
@@ -473,7 +482,9 @@ export function App() {
                           className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
                             activeModule.bus === "HS-CAN"
                               ? "bg-sky-500/15 text-sky-300"
-                              : "bg-violet-500/15 text-violet-300"
+                              : activeModule.bus === "HS2-CAN"
+                                ? "bg-emerald-500/15 text-emerald-300"
+                                : "bg-violet-500/15 text-violet-300"
                           }`}
                         >
                           {activeModule.bus} • {activeModule.tx_id}
@@ -587,7 +598,15 @@ export function App() {
                     autoBackupOnConnect={autoBackupOnConnect}
                     onToggleAutoBackup={handleToggleAutoBackup}
                     latestRun={latestMasterBackup}
-                    onLatestRunChange={setLatestMasterBackup}
+                    onLatestRunChange={(master) => {
+                      setLatestMasterBackup(master);
+                      setModules((prev) =>
+                        prev.map((m) => {
+                          const backed = master.modules.find((bm) => bm.acronym === m.acronym);
+                          return backed ? { ...m, block_count: backed.block_count } : m;
+                        })
+                      );
+                    }}
                     onNotify={showToast}
                   />
                 </div>

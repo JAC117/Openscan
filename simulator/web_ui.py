@@ -79,7 +79,7 @@ SIM_UI_HTML = """<!doctype html>
     th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #1e293b; }
     th { font-size: 11px; text-transform: uppercase; color: #94a3b8; }
     .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-    .hs { color: #38bdf8; } .ms { color: #c084fc; }
+    .hs { color: #38bdf8; } .hs2 { color: #34d399; } .ms { color: #c084fc; }
   </style>
 </head>
 <body>
@@ -172,7 +172,7 @@ SIM_UI_HTML = """<!doctype html>
       $("modRows").innerHTML = data.modules.map((m) => `
         <tr>
           <td><strong class="mono">${m.acronym}</strong> — ${m.name}</td>
-          <td class="mono ${m.bus === "HS-CAN" ? "hs" : "ms"}">${m.bus}</td>
+          <td class="mono ${m.bus === "HS-CAN" ? "hs" : m.bus === "HS2-CAN" ? "hs2" : "ms"}">${m.bus}</td>
           <td class="mono">${m.tx_id}</td>
           <td class="mono">${m.asbuilt_blocks}</td>
           <td class="mono">${m.dtc_count}</td>

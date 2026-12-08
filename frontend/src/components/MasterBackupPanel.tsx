@@ -76,8 +76,8 @@ export function MasterBackupPanel({
             </h2>
           </div>
           <p className="text-xs text-slate-400 max-w-xl">
-            Systematically switches between HS-CAN &amp; MS-CAN, reads every discovered module
-            ({modules.length} online), verifies Ford checksums, and saves individual{" "}
+            Systematically switches across HS-CAN, HS2-CAN &amp; MS-CAN, reads every discovered
+            module ({modules.length} online), verifies Ford checksums, and saves individual{" "}
             <code className="text-sky-300">.abt</code> files plus a bundled{" "}
             <code className="text-sky-300">Master_Backup.zip</code> with zero user prompts.
           </p>
@@ -163,7 +163,9 @@ export function MasterBackupPanel({
                         className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
                           mod.bus === "HS-CAN"
                             ? "bg-sky-500/15 text-sky-300"
-                            : "bg-violet-500/15 text-violet-300"
+                            : mod.bus === "HS2-CAN"
+                              ? "bg-emerald-500/15 text-emerald-300"
+                              : "bg-violet-500/15 text-violet-300"
                         }`}
                       >
                         {mod.bus}
@@ -178,6 +180,10 @@ export function MasterBackupPanel({
                         <span className="inline-flex items-center gap-1 rounded bg-emerald-500/10 border border-emerald-500/25 px-2 py-0.5 text-[11px] text-emerald-300">
                           <CheckCircle2 className="h-3 w-3" />
                           Saved
+                        </span>
+                      ) : mod.status === "skipped" ? (
+                        <span className="inline-flex items-center gap-1 rounded bg-slate-500/10 border border-slate-600/40 px-2 py-0.5 text-[11px] text-slate-400">
+                          No As-Built
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1 rounded bg-rose-500/10 border border-rose-500/25 px-2 py-0.5 text-[11px] text-rose-300">

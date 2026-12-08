@@ -174,7 +174,9 @@ export function ConnectionBar({
               className={`rounded px-1.5 py-0.5 font-medium ${
                 connection.current_bus === "HS-CAN"
                   ? "bg-sky-500/15 text-sky-300"
-                  : "bg-violet-500/15 text-violet-300"
+                  : connection.current_bus === "HS2-CAN"
+                    ? "bg-emerald-500/15 text-emerald-300"
+                    : "bg-violet-500/15 text-violet-300"
               }`}
             >
               {connection.current_bus}

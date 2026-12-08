@@ -16,7 +16,7 @@ class BusFrameEvent:
 
     timestamp: str
     direction: str  # "TX" or "RX"
-    bus: str  # "HS-CAN" or "MS-CAN"
+    bus: str  # "HS-CAN", "HS2-CAN", or "MS-CAN"
     can_id: str  # e.g. "0x726"
     data_hex: str  # space-separated hex bytes
     uds_summary: str

@@ -91,7 +91,7 @@ class Elm327TcpSimulatorServer:
     def status(self) -> dict[str, Any]:
         with self._lock:
             modules: list[dict[str, Any]] = []
-            for bus in ("HS-CAN", "MS-CAN"):
+            for bus in ("HS-CAN", "HS2-CAN", "MS-CAN"):
                 for tx_id, ecu in self.virtual._ecus_by_bus[bus].items():
                     modules.append(
                         {
@@ -174,9 +174,9 @@ class Elm327TcpSimulatorServer:
 
         applied_blocks = 0
         for tx_id, records in by_mod_id.items():
-            # Find existing ECU across HS-CAN / MS-CAN, or dynamically create one
+            # Find existing ECU across HS-CAN / HS2-CAN / MS-CAN, or dynamically create one
             ecu: _SimulatedEcu | None = None
-            for bus_name in ("HS-CAN", "MS-CAN"):
+            for bus_name in ("HS-CAN", "HS2-CAN", "MS-CAN"):
                 if tx_id in self.virtual._ecus_by_bus[bus_name]:
                     ecu = self.virtual._ecus_by_bus[bus_name][tx_id]
                     break
@@ -387,6 +387,16 @@ class Elm327TcpSimulatorServer:
                 if cmd == "STP53" and not self.emulate_stn:
                     return "?"
                 self.virtual.set_bus("MS-CAN")
+                return "OK"
+            if cmd.startswith("STPBR"):
+                if not self.emulate_stn:
+                    return "?"
+                baud_str = cmd[5:].strip()
+                if self.virtual.current_bus in ("MS-CAN", "HS2-CAN"):
+                    if baud_str == "500000":
+                        self.virtual.set_bus("HS2-CAN")
+                    elif baud_str == "125000":
+                        self.virtual.set_bus("MS-CAN")
                 return "OK"
             if cmd == "ATCAF0":
                 state.caf_enabled = False
