@@ -128,3 +128,44 @@ def test_blank_vehicle_profile_only_exposes_uploaded_modules(tmp_path) -> None:
         server.stop()
 
 
+def test_everest_multiline_did_and_nrc31_tolerance(tmp_path) -> None:
+    """Verify multi-line Ford DIDs (e.g. 0xDE09 -> 726-10-01 + 726-10-02) read/write cleanly and missing DIDs (NRC 0x31) do not crash module load."""
+    from openscan.api.app import create_app
+
+    server = Elm327TcpSimulatorServer(profile_id="ford_everest_2022_2026", host="127.0.0.1", port=0)
+    # Remove one DID (0xDE48 -> 726-73-01) to simulate a trim returning NRC 0x31
+    bcm_ecu = server.virtual._ecus_by_bus["HS-CAN"][0x726]
+    bcm_ecu.dids.pop(0xDE48, None)
+    server.start()
+    try:
+        main_app = create_app(backup_dir=tmp_path / "backups")
+        with TestClient(main_app) as client:
+            client.post("/api/v1/connection/connect", json={"adapter_type": "elm327", "port": server.url})
+            scan = client.post("/api/v1/vehicle/scan").json()
+            assert scan["profile_id"] == "ford_everest_2022_2026"
+
+            # Must succeed despite 0xDE48 returning NRC 0x31!
+            bcm = client.get("/api/v1/modules/BCM/asbuilt")
+            assert bcm.status_code == 200
+            bcm_data = bcm.json()
+            blocks_by_lbl = {b["block"]: b for b in bcm_data["blocks"]}
+            assert "726-10-01" in blocks_by_lbl
+            assert "726-10-02" in blocks_by_lbl
+            assert blocks_by_lbl["726-10-01"]["data_hex"] == "0201000023"
+            assert blocks_by_lbl["726-10-02"]["data_hex"] == "2301007800"
+            assert "726-73-01" not in blocks_by_lbl
+
+            # Editing line 726-10-02 must reassemble the full 10-byte DID 0xDE09 and verify cleanly!
+            client.post("/api/v1/connection/safety", json={"write_enabled": True})
+            wr = client.post(
+                "/api/v1/modules/BCM/asbuilt/write",
+                json={"blocks": {"726-10-02": "2601007800"}, "reset_module": False},
+            )
+            assert wr.status_code == 200
+            assert wr.json()["verified"] is True
+            assert bcm_ecu.dids[0xDE09] == bytes.fromhex("02010000232601007800")
+    finally:
+        server.stop()
+
+
+

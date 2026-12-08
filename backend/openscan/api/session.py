@@ -43,6 +43,7 @@ from ..protocols.uds import (
     RESET_KEY_OFF_ON,
     SESSION_EXTENDED,
     UdsClient,
+    UdsNegativeResponseError,
 )
 from .models import (
     AdapterOption,
@@ -353,19 +354,43 @@ class DiagnosticSessionManager:
                 adapter.set_bus(bus)
                 for mod in bus_modules:
                     try:
-                        part_raw = uds.read_data_by_identifier(mod.tx_id, mod.rx_id, DID_PART_NUMBER)
-                        strat_raw = uds.read_data_by_identifier(mod.tx_id, mod.rx_id, DID_STRATEGY)
+                        part_str = mod.part_number
+                        strat_str = mod.strategy
+                        responded = False
+
+                        try:
+                            part_raw = uds.read_data_by_identifier(mod.tx_id, mod.rx_id, DID_PART_NUMBER)
+                            part_str = part_raw.decode("ascii", errors="ignore").strip("\x00 ") or part_str
+                            responded = True
+                        except UdsNegativeResponseError:
+                            # Module IS alive on the bus even if it doesn't support 0xF113
+                            responded = True
+
+                        try:
+                            strat_raw = uds.read_data_by_identifier(mod.tx_id, mod.rx_id, DID_STRATEGY)
+                            strat_str = strat_raw.decode("ascii", errors="ignore").strip("\x00 ") or strat_str
+                            responded = True
+                        except UdsNegativeResponseError:
+                            responded = True
+                        except TimeoutError:
+                            if not responded:
+                                raise
+
+                        if not responded:
+                            continue
+
                         if detected_vin is None:
-                            vin_raw = uds.read_data_by_identifier(mod.tx_id, mod.rx_id, DID_VIN)
-                            cand = vin_raw.decode("ascii", errors="ignore").strip("\x00 ").upper()
-                            if len(cand) >= 11:
-                                detected_vin = cand
+                            try:
+                                vin_raw = uds.read_data_by_identifier(mod.tx_id, mod.rx_id, DID_VIN)
+                                cand = vin_raw.decode("ascii", errors="ignore").strip("\x00 ").upper()
+                                if len(cand) >= 11:
+                                    detected_vin = cand
+                            except Exception:
+                                pass
 
                         block_defs = self._read_dynamic_block_defs(
                             uds, mod.tx_id, mod.rx_id, mod.asbuilt_blocks
                         )
-                        part_str = part_raw.decode("ascii", errors="ignore").strip("\x00 ")
-                        strat_str = strat_raw.decode("ascii", errors="ignore").strip("\x00 ")
                         resolved_mod = ModuleDefinition(
                             acronym=mod.acronym,
                             name=mod.name,
@@ -426,14 +451,170 @@ class DiagnosticSessionManager:
                 modules=list(self.discovered.values()),
             )
 
+    @staticmethod
+    def _split_did_into_lines(
+        tx_id: int, did: int, raw: bytes, defined_lines: list[AsBuiltBlockDefinition]
+    ) -> list[tuple[AsBuiltBlockDefinition, bytes]]:
+        """Split a raw Ford As-Built DID payload into standard <=5-byte As-Built lines."""
+        # If explicit line definitions exist and sum cleanly to len(raw), map directly
+        if defined_lines:
+            if len(defined_lines) == 1 and len(raw) <= 5:
+                return [(defined_lines[0], raw)]
+            expected_total = sum(
+                b.data_length if b.data_length > 0 else 5 for b in defined_lines
+            )
+            if len(defined_lines) > 1 and expected_total == len(raw):
+                out: list[tuple[AsBuiltBlockDefinition, bytes]] = []
+                offset = 0
+                for b in defined_lines:
+                    ln = b.data_length if b.data_length > 0 else 5
+                    out.append((b, raw[offset : offset + ln]))
+                    offset += ln
+                return out
+
+        # Standard Ford 5-byte chunking: DID 0xDE00 -> Block 01, 0xDE01 -> Block 02, etc.
+        if 0xDE00 <= did <= 0xDEFF:
+            block_num = (did - 0xDE00) + 1
+            block_str = f"{block_num:02d}"
+        elif defined_lines:
+            parts = defined_lines[0].block.split("-")
+            block_str = parts[1] if len(parts) == 3 else f"{did & 0xFF:02X}"
+        else:
+            block_str = f"{did & 0xFF:02X}"
+
+        desc_by_label = {b.block.upper(): b.description for b in defined_lines}
+        result: list[tuple[AsBuiltBlockDefinition, bytes]] = []
+        if not raw:
+            return result
+        for line_idx, offset in enumerate(range(0, len(raw), 5), start=1):
+            chunk = raw[offset : offset + 5]
+            label = f"{tx_id:03X}-{block_str}-{line_idx:02d}"
+            blk_def = AsBuiltBlockDefinition(
+                block=label,
+                did=did,
+                data_length=len(chunk),
+                default_bytes=chunk,
+                description=desc_by_label.get(label, f"As-Built Block {block_str}"),
+            )
+            result.append((blk_def, chunk))
+        return result
+
+    def _update_active_module_blocks(
+        self, acronym: str, new_blocks: list[AsBuiltBlockDefinition]
+    ) -> ModuleDefinition | None:
+        """Cache live-discovered As-Built block layout onto the active profile module."""
+        if not self.active_profile:
+            return None
+        updated_modules: list[ModuleDefinition] = []
+        target: ModuleDefinition | None = None
+        for m in self.active_profile.modules:
+            if m.acronym.upper() == acronym.upper():
+                target = ModuleDefinition(
+                    acronym=m.acronym,
+                    name=m.name,
+                    bus=m.bus,
+                    tx_id=m.tx_id,
+                    rx_id=m.rx_id,
+                    part_number=m.part_number,
+                    strategy=m.strategy,
+                    asbuilt_blocks=new_blocks,
+                    parameters=m.parameters,
+                )
+                updated_modules.append(target)
+            else:
+                updated_modules.append(m)
+        if target is not None:
+            self.active_profile = VehicleProfile(
+                id=self.active_profile.id,
+                make=self.active_profile.make,
+                model=self.active_profile.model,
+                years=self.active_profile.years,
+                platform=self.active_profile.platform,
+                sample_vin=self.active_profile.sample_vin,
+                description=self.active_profile.description,
+                modules=updated_modules,
+            )
+            if target.acronym in self.discovered:
+                d = self.discovered[target.acronym]
+                self.discovered[target.acronym] = DiscoveredModule(
+                    acronym=d.acronym,
+                    name=d.name,
+                    bus=d.bus,
+                    tx_id=d.tx_id,
+                    rx_id=d.rx_id,
+                    part_number=d.part_number,
+                    strategy=d.strategy,
+                    block_count=len(new_blocks),
+                    parameter_count=d.parameter_count,
+                )
+        return target
+
+    def _probe_standard_ford_dids(
+        self, uds: UdsClient, mod: ModuleDefinition
+    ) -> tuple[list[AsBuiltBlockDefinition], dict[str, bytes]]:
+        """Auto-discover live Ford As-Built DIDs (0xDE00..0xDE65 and 0xDEA1..0xDEA8) on real ECUs."""
+        discovered_defs: list[AsBuiltBlockDefinition] = []
+        live: dict[str, bytes] = {}
+        ranges = (
+            range(0xDE00, 0xDE66),  # Standard Blocks 1..102
+            range(0xDEA1, 0xDEA9),  # AWD / TCM Blocks 162..169
+        )
+        for did_range in ranges:
+            consecutive_misses = 0
+            found_in_range = False
+            for did in did_range:
+                try:
+                    raw = uds.read_data_by_identifier(mod.tx_id, mod.rx_id, did)
+                    consecutive_misses = 0
+                    found_in_range = True
+                    for blk_def, chunk in self._split_did_into_lines(mod.tx_id, did, raw, []):
+                        discovered_defs.append(blk_def)
+                        live[blk_def.block] = chunk
+                except UdsNegativeResponseError:
+                    consecutive_misses += 1
+                    # Stop quickly if the start of a range isn't supported, or after 4 misses post-hit
+                    if (not found_in_range and consecutive_misses >= 3) or (
+                        found_in_range and consecutive_misses >= 4
+                    ):
+                        break
+                except TimeoutError:
+                    break
+        return discovered_defs, live
+
     def _read_module_live_blocks(self, mod: ModuleDefinition) -> dict[str, bytes]:
         with self._lock:
             adapter, uds, _ = self._require_connected()
             adapter.set_bus(mod.bus)
             live: dict[str, bytes] = {}
+            resolved_defs: list[AsBuiltBlockDefinition] = []
+
+            # Group configured blocks by unique DID so multi-line DIDs are read once
+            by_did: dict[int, list[AsBuiltBlockDefinition]] = {}
             for blk in mod.asbuilt_blocks:
-                raw = uds.read_data_by_identifier(mod.tx_id, mod.rx_id, blk.did)
-                live[blk.block] = raw
+                by_did.setdefault(blk.did, []).append(blk)
+
+            for did, blk_list in by_did.items():
+                try:
+                    raw = uds.read_data_by_identifier(mod.tx_id, mod.rx_id, did)
+                except UdsNegativeResponseError:
+                    # Skip DIDs unsupported on this vehicle trim/calibration (e.g. NRC 0x31)
+                    continue
+                for blk_def, chunk in self._split_did_into_lines(mod.tx_id, did, raw, blk_list):
+                    resolved_defs.append(blk_def)
+                    live[blk_def.block] = chunk
+
+            # If no starter DIDs succeeded (or module had none), auto-probe standard Ford 0xDE00+ DIDs
+            if not live:
+                probed_defs, probed_live = self._probe_standard_ford_dids(uds, mod)
+                if probed_live:
+                    resolved_defs = probed_defs
+                    live = probed_live
+
+            if resolved_defs and [b.block for b in resolved_defs] != [
+                b.block for b in mod.asbuilt_blocks
+            ]:
+                self._update_active_module_blocks(mod.acronym, resolved_defs)
+
             return live
 
     @staticmethod
@@ -477,11 +658,15 @@ class DiagnosticSessionManager:
                 raise KeyError(f"Module {acronym} not found in profile {profile.id}")
 
             live_blocks = self._read_module_live_blocks(mod)
+            # Re-fetch mod in case _read_module_live_blocks cached newly discovered blocks
+            mod = self.active_profile.get_module(acronym) or mod
             disc = self.discovered.get(mod.acronym)
 
             blocks_out: list[AsBuiltBlockOut] = []
             for blk in mod.asbuilt_blocks:
-                data = live_blocks[blk.block]
+                data = live_blocks.get(blk.block)
+                if data is None:
+                    continue
                 cs = calculate_checksum_for_label(blk.block, data)
                 blocks_out.append(
                     AsBuiltBlockOut(
@@ -540,6 +725,7 @@ class DiagnosticSessionManager:
                 raise KeyError(f"Module {acronym} not found")
 
             live = self._read_module_live_blocks(mod)
+            mod = self.active_profile.get_module(acronym) or mod
             proposed = {**live, **self._parse_proposed_blocks(mod, proposed_hex_map)}
             diffs = diff_asbuilt(live, proposed)
 
@@ -583,6 +769,7 @@ class DiagnosticSessionManager:
                 raise KeyError(f"Module {acronym} not found")
 
             live = self._read_module_live_blocks(mod)
+            mod = self.active_profile.get_module(acronym) or mod
             parsed_updates = self._parse_proposed_blocks(mod, proposed_hex_map)
             changed_blocks = {
                 label: data for label, data in parsed_updates.items() if live.get(label) != data
@@ -599,27 +786,39 @@ class DiagnosticSessionManager:
                 reason="pre-write-auto",
             )
 
-            # 2. Switch bus, enter Extended Diagnostic Session (0x10 0x03), write DIDs (0x2E)
+            # 2. Group changed lines by DID and reassemble complete DID payloads
+            merged = {**live, **changed_blocks}
+            dids_to_write: dict[int, bytes] = {}
+            by_did: dict[int, list[AsBuiltBlockDefinition]] = {}
+            for blk in mod.asbuilt_blocks:
+                by_did.setdefault(blk.did, []).append(blk)
+
+            for label in sorted(changed_blocks.keys()):
+                blk_def = mod.get_block(label)
+                assert blk_def is not None
+                if blk_def.did not in dids_to_write:
+                    full_payload = b"".join(
+                        merged[b.block] for b in by_did[blk_def.did] if b.block in merged
+                    )
+                    dids_to_write[blk_def.did] = full_payload
+
+            # 3. Switch bus, enter Extended Diagnostic Session (0x10 0x03), write DIDs (0x2E)
             adapter.set_bus(mod.bus)
             uds.diagnostic_session_control(mod.tx_id, mod.rx_id, SESSION_EXTENDED)
 
-            written_labels: list[str] = []
-            for label, new_data in sorted(changed_blocks.items()):
-                blk_def = mod.get_block(label)
-                assert blk_def is not None
-                uds.write_data_by_identifier(mod.tx_id, mod.rx_id, blk_def.did, new_data)
-                written_labels.append(label)
+            for did, full_payload in dids_to_write.items():
+                uds.write_data_by_identifier(mod.tx_id, mod.rx_id, did, full_payload)
 
-            # 3. Verify readback before reset
+            written_labels = sorted(changed_blocks.keys())
+
+            # 4. Verify readback before reset
             verified = True
-            for label in written_labels:
-                blk_def = mod.get_block(label)
-                assert blk_def is not None
-                readback = uds.read_data_by_identifier(mod.tx_id, mod.rx_id, blk_def.did)
-                if readback != changed_blocks[label]:
+            for did, expected_payload in dids_to_write.items():
+                readback = uds.read_data_by_identifier(mod.tx_id, mod.rx_id, did)
+                if readback != expected_payload:
                     verified = False
 
-            # 4. Optional ECU Key Off/On Reset (0x11 0x02)
+            # 5. Optional ECU Key Off/On Reset (0x11 0x02)
             did_reset = False
             if reset_module:
                 uds.ecu_reset(mod.tx_id, mod.rx_id, RESET_KEY_OFF_ON)
@@ -938,11 +1137,7 @@ class DiagnosticSessionManager:
                 adapter.set_bus(bus)
                 for mod in bus_mods:
                     try:
-                        blocks: dict[str, bytes] = {}
-                        for blk in mod.asbuilt_blocks:
-                            blocks[blk.block] = uds.read_data_by_identifier(
-                                mod.tx_id, mod.rx_id, blk.did
-                            )
+                        blocks = self._read_module_live_blocks(mod)
                         payloads.append(
                             (
                                 MasterBackupModuleResult(

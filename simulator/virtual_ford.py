@@ -60,7 +60,10 @@ class _SimulatedEcu:
         self.dids[DID_PART_NUMBER] = self.definition.part_number.encode("ascii")
         self.dids[DID_STRATEGY] = self.definition.strategy.encode("ascii")
         for blk in self.definition.asbuilt_blocks:
-            self.dids[blk.did] = blk.default_bytes
+            if blk.did in self.dids:
+                self.dids[blk.did] += blk.default_bytes
+            else:
+                self.dids[blk.did] = blk.default_bytes
         for code, ftb, status in _INITIAL_MODULE_DTCS.get(self.definition.acronym, []):
             self.dtcs.append((encode_dtc_code(code, ftb), status))
 

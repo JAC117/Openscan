@@ -22,7 +22,7 @@ modules:
         default_hex: "0201 0000 23"
         description: TPMS Front Placard Pressure (psi) & Sensor Configuration
       - block: "726-10-02"
-        did: 0xDE0A
+        did: 0xDE09
         data_length: 5
         default_hex: "2301 0078 00"
         description: TPMS Rear Placard Pressure (psi) & Auto-Learn
@@ -32,7 +32,7 @@ modules:
         default_hex: "C104 0163 09"
         description: Axle Ratio (3.550) & Tire Circumference High Byte
       - block: "726-15-02"
-        did: 0xDE0F
+        did: 0xDE0E
         data_length: 3
         default_hex: "6B19 18"
         description: Tire Circumference Low Byte (2411 mm) & Drivetrain
@@ -423,12 +423,12 @@ modules:
     strategy: N1WT-7J244-AC
     asbuilt_blocks:
       - block: "703-162-01"
-        did: 0xDE00
+        did: 0xDEA1
         data_length: 5
         default_hex: "0000 0000 00"
         description: Full-Time 4A / AWD Transfer Case Configuration
       - block: "703-163-01"
-        did: 0xDE01
+        did: 0xDEA2
         data_length: 5
         default_hex: "3100 0000 00"
         description: AWD Calibration Block

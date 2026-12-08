@@ -197,7 +197,10 @@ class Elm327StnAdapter(TransportAdapter):
             if not clean or not HEX_LINE_RE.match(clean):
                 continue
             if clean.startswith(expected_hdr):
-                frame_bytes = bytes.fromhex(clean[3:])
+                payload_hex = clean[3:]
+                if len(payload_hex) < 2 or len(payload_hex) % 2 != 0:
+                    continue
+                frame_bytes = bytes.fromhex(payload_hex)
                 completed, _ = reassembler.feed(frame_bytes)
                 self._emit_frame(
                     direction="RX",
