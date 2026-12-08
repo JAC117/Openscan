@@ -1,0 +1,570 @@
+vehicle:
+  id: ford_everest_2022_2026
+  make: Ford
+  model: Everest (Next-Gen U704)
+  years: [2022, 2023, 2024, 2025, 2026]
+  platform: U704
+  sample_vin: MNARXXMAWRPM79915
+  description: Next-Gen Ford Everest (U704 / P703, RHD/LHD) HS-CAN & MS-CAN As-Built profile built from real BdyCM_decoded.txt and vehicle dumps.
+
+modules:
+  - acronym: BCM
+    name: Body Control Module (BdyCM)
+    bus: HS-CAN
+    tx_id: 0x726
+    rx_id: 0x72E
+    part_number: N1WT-14B476-AG
+    strategy: N1WT-14C184-AG
+    asbuilt_blocks:
+      - block: "726-10-01"
+        did: 0xDE09
+        data_length: 5
+        default_hex: "0201 0000 23"
+        description: TPMS Front Placard Pressure (psi) & Sensor Configuration
+      - block: "726-10-02"
+        did: 0xDE0A
+        data_length: 5
+        default_hex: "2301 0078 00"
+        description: TPMS Rear Placard Pressure (psi) & Auto-Learn
+      - block: "726-15-01"
+        did: 0xDE0E
+        data_length: 5
+        default_hex: "C104 0163 09"
+        description: Axle Ratio (3.550) & Tire Circumference High Byte
+      - block: "726-15-02"
+        did: 0xDE0F
+        data_length: 3
+        default_hex: "6B19 18"
+        description: Tire Circumference Low Byte (2411 mm) & Drivetrain
+      - block: "726-19-01"
+        did: 0xDE12
+        data_length: 5
+        default_hex: "1414 1414 14"
+        description: Autolamp Delay (Initial / Vehicle / Personal 1-4, seconds)
+      - block: "726-20-01"
+        did: 0xDE13
+        data_length: 5
+        default_hex: "0101 0101 01"
+        description: Global Open / Close, Auto Lock & Auto Relock
+      - block: "726-25-01"
+        did: 0xDE18
+        data_length: 5
+        default_hex: "0101 0101 03"
+        description: Remote Start Duration (Personal 1-4 & Vehicle)
+      - block: "726-27-01"
+        did: 0xDE1A
+        data_length: 5
+        default_hex: "0001 1402 01"
+        description: Exterior Fog Lamps, Bambi Mode & Cornering Logic
+      - block: "726-32-01"
+        did: 0xDE1F
+        data_length: 5
+        default_hex: "0000 0000 00"
+        description: Police Dark Car / Silent Mode
+      - block: "726-38-01"
+        did: 0xDE25
+        data_length: 5
+        default_hex: "0164 0A01 00"
+        description: BMS / Auto Stop-Start & Battery Target State of Charge (%)
+      - block: "726-39-01"
+        did: 0xDE26
+        data_length: 5
+        default_hex: "0001 0001 00"
+        description: Double Honk On Leaving Cabin & Audible Lock Feedback
+      - block: "726-63-01"
+        did: 0xDE3E
+        data_length: 5
+        default_hex: "0301 0001 03"
+        description: Auto High Beam (AHB) & Headlamp Control
+      - block: "726-68-01"
+        did: 0xDE43
+        data_length: 5
+        default_hex: "0101 0001 00"
+        description: Wireless Accessory Charging Module (WACM) & Power Liftgate
+      - block: "726-73-01"
+        did: 0xDE48
+        data_length: 5
+        default_hex: "0101 0000 00"
+        description: Secure Idle & TPMS Temperature Display
+    parameters:
+      - id: everest_double_honk
+        name: Double Honk On Leaving Cabin
+        category: Chimes & Alerts
+        block: "726-39-01"
+        byte_index: 1
+        mask: 0x0F
+        risk: low
+        description: Controls whether the horn honks twice when leaving the running Everest with the key fob.
+        options:
+          - label: Enabled (Factory)
+            value: 0x01
+          - label: Disabled (Silent Exit)
+            value: 0x00
+      - id: everest_bambi_mode
+        name: Using Front Fog With High Beam (Bambi Mode)
+        category: Exterior Lighting
+        block: "726-27-01"
+        byte_index: 0
+        mask: 0x0F
+        risk: low
+        description: Allows front fog lamps to stay on simultaneously with high beams.
+        options:
+          - label: Allowed (Factory Everest)
+            value: 0x00
+          - label: Inhibited
+            value: 0x01
+      - id: everest_fog_auto_cancel
+        name: Front Fog Auto Cancel
+        category: Exterior Lighting
+        block: "726-27-01"
+        byte_index: 1
+        mask: 0x0F
+        risk: low
+        description: Resets front fog lamps to off after ignition cycle.
+        options:
+          - label: Enabled (Factory)
+            value: 0x01
+          - label: Disabled (Remember State)
+            value: 0x00
+      - id: everest_dark_car
+        name: Police Dark Car / Silent Mode
+        category: Exterior Lighting
+        block: "726-32-01"
+        byte_index: 0
+        mask: 0x0F
+        risk: low
+        description: Disables interior dome and exterior courtesy lamps when doors open.
+        options:
+          - label: Disabled (Factory)
+            value: 0x00
+          - label: Enabled (Silent Mode)
+            value: 0x01
+      - id: everest_autolamp_delay
+        name: Autolamp Delay - Vehicle (seconds)
+        category: Exterior Lighting
+        block: "726-19-01"
+        byte_index: 0
+        mask: 0xFF
+        risk: low
+        description: Duration headlamps stay illuminated after shutting off the vehicle.
+        options:
+          - label: 10 seconds
+            value: 0x0A
+          - label: 20 seconds (Factory)
+            value: 0x14
+          - label: 60 seconds
+            value: 0x3C
+          - label: 120 seconds
+            value: 0x78
+      - id: everest_global_open_close
+        name: Global Open / Close - Vehicle
+        category: Convenience
+        block: "726-20-01"
+        byte_index: 0
+        mask: 0x0F
+        risk: low
+        description: Enables remote window open/close by pressing and holding the key fob buttons.
+        options:
+          - label: Enabled (Factory)
+            value: 0x01
+          - label: Disabled
+            value: 0x00
+      - id: everest_remote_start_duration
+        name: Remote Start Duration - Vehicle
+        category: Convenience
+        block: "726-25-01"
+        byte_index: 4
+        mask: 0x0F
+        risk: low
+        description: Runtime before remote-started engine automatically shuts down.
+        options:
+          - label: 5 Minutes
+            value: 0x01
+          - label: 10 Minutes
+            value: 0x02
+          - label: 15 Minutes (Factory)
+            value: 0x03
+      - id: everest_bms_auto_stop_start
+        name: BMS / Auto Stop-Start System
+        category: Powertrain & Power
+        block: "726-38-01"
+        byte_index: 0
+        mask: 0x0F
+        risk: medium
+        description: Controls the Battery Monitoring System and Auto Stop-Start integration.
+        options:
+          - label: Enabled (Factory)
+            value: 0x01
+          - label: Disabled
+            value: 0x00
+      - id: everest_battery_target_soc
+        name: Battery Target State of Charge (%)
+        category: Powertrain & Power
+        block: "726-38-01"
+        byte_index: 1
+        mask: 0xFF
+        risk: medium
+        description: Target 12V AGM battery charging state of charge maintained by the alternator.
+        options:
+          - label: 80%
+            value: 0x50
+          - label: 85%
+            value: 0x55
+          - label: 90%
+            value: 0x5A
+          - label: 95%
+            value: 0x5F
+          - label: 100% (Factory)
+            value: 0x64
+      - id: everest_tpms_front_psi
+        name: TPM - Placard Pressure Front (psi)
+        category: Tires & TPMS
+        block: "726-10-01"
+        byte_index: 4
+        mask: 0xFF
+        risk: low
+        description: Front tire pressure warning threshold (hex value in psi).
+        options:
+          - label: 32 psi
+            value: 0x20
+          - label: 35 psi (Factory)
+            value: 0x23
+          - label: 38 psi
+            value: 0x26
+          - label: 40 psi
+            value: 0x28
+      - id: everest_tpms_rear_psi
+        name: TPM - Placard Pressure Rear (psi)
+        category: Tires & TPMS
+        block: "726-10-02"
+        byte_index: 0
+        mask: 0xFF
+        risk: low
+        description: Rear tire pressure warning threshold (hex value in psi).
+        options:
+          - label: 32 psi
+            value: 0x20
+          - label: 35 psi (Factory)
+            value: 0x23
+          - label: 38 psi
+            value: 0x26
+          - label: 40 psi
+            value: 0x28
+      - id: everest_ahb
+        name: Auto High Beam (AHB)
+        category: Exterior Lighting
+        block: "726-63-01"
+        byte_index: 1
+        mask: 0x0F
+        risk: low
+        description: Automatic high-beam dimming using the IPMA windshield camera.
+        options:
+          - label: Enabled (Factory)
+            value: 0x01
+          - label: Disabled
+            value: 0x00
+      - id: everest_wacm
+        name: Wireless Accessory Charging Module (WACM)
+        category: Convenience
+        block: "726-68-01"
+        byte_index: 0
+        mask: 0x0F
+        risk: low
+        description: Enables center-console Qi wireless phone charging pad.
+        options:
+          - label: Enabled (Factory)
+            value: 0x01
+          - label: Disabled
+            value: 0x00
+      - id: everest_power_liftgate
+        name: Power Liftgate Control
+        category: Convenience
+        block: "726-68-01"
+        byte_index: 1
+        mask: 0x0F
+        risk: low
+        description: Enables motorized rear liftgate / hands-free tailgate control (RGTM).
+        options:
+          - label: Enabled (Factory)
+            value: 0x01
+          - label: Disabled
+            value: 0x00
+      - id: everest_secure_idle
+        name: Secure Idle (Police / Shift-Out-of-Park Lock)
+        category: Security & Locks
+        block: "726-73-01"
+        byte_index: 0
+        mask: 0x0F
+        risk: low
+        description: Prevents shifting out of Park when the key fob is not detected inside the cabin.
+        options:
+          - label: Enabled (Factory)
+            value: 0x01
+          - label: Disabled
+            value: 0x00
+      - id: everest_tpm_temp_display
+        name: TPM - Tire Temperature Display
+        category: Tires & TPMS
+        block: "726-73-01"
+        byte_index: 1
+        mask: 0x0F
+        risk: low
+        description: Enables tire sensor temperature reporting alongside pressure.
+        options:
+          - label: Enabled (Factory)
+            value: 0x01
+          - label: Disabled
+            value: 0x00
+
+  - acronym: APIM
+    name: Accessory Protocol Interface Module (SYNC 4A)
+    bus: HS-CAN
+    tx_id: 0x7D0
+    rx_id: 0x7D8
+    part_number: NU5T-14G670-CE
+    strategy: NU5T-14G676-AB
+    asbuilt_blocks:
+      - block: "7D0-01-01"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "2A2A 0406 00"
+        description: SYNC 4A Home Screen & Climate/Seat Controls
+      - block: "7D0-02-01"
+        did: 0xDE01
+        data_length: 5
+        default_hex: "4153 0103 C4"
+        description: Region Code (AU/AS) & Boot Animation
+    parameters:
+      - id: everest_apim_splash
+        name: SYNC 4A Boot Splash Animation
+        category: Infotainment (SYNC 4A)
+        block: "7D0-02-01"
+        byte_index: 2
+        mask: 0x0F
+        risk: low
+        description: Selects startup animation on the vertical SYNC 4A touchscreen.
+        options:
+          - label: Ford Oval (Factory)
+            value: 0x01
+          - label: Ford Performance / Wildtrak
+            value: 0x05
+          - label: Raptor
+            value: 0x0D
+
+  - acronym: IPC
+    name: Instrument Panel Cluster
+    bus: HS-CAN
+    tx_id: 0x720
+    rx_id: 0x728
+    part_number: N1WT-10849-CD
+    strategy: N1WT-14C026-AC
+    asbuilt_blocks:
+      - block: "720-01-01"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "2C0B 3064 60"
+        description: Chimes, Door Ajar & Cluster Menus
+      - block: "720-07-01"
+        did: 0xDE06
+        data_length: 5
+        default_hex: "8401 8E50 60"
+        description: Off-Road / Digital Temperature Gauges
+    parameters:
+      - id: everest_ipc_temps
+        name: Numeric Engine & Trans Temp Readouts
+        category: Instrument Cluster
+        block: "720-07-01"
+        byte_index: 2
+        mask: 0x0F
+        risk: low
+        description: Shows numeric coolant and transmission temperatures on the digital cluster.
+        options:
+          - label: Factory
+            value: 0x0E
+          - label: Enabled (Numeric Temps)
+            value: 0x05
+
+  - acronym: GWM
+    name: Gateway Module A
+    bus: HS-CAN
+    tx_id: 0x716
+    rx_id: 0x71E
+    part_number: N1WT-14F642-AC
+    strategy: N1WT-14G088-AB
+    asbuilt_blocks:
+      - block: "716-01-01"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "0101 0000 00"
+        description: Central Gateway CAN Routing Configuration
+    parameters: []
+
+  - acronym: IPMA
+    name: Image Processing Module A
+    bus: HS-CAN
+    tx_id: 0x706
+    rx_id: 0x70E
+    part_number: N1WT-19H406-AF
+    strategy: N1WT-14F397-AF
+    asbuilt_blocks:
+      - block: "706-01-01"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "0905 99A9 69"
+        description: Adaptive Cruise Stop&Go, Lane Centering & Collision Mitigation GEN 2
+    parameters: []
+
+  - acronym: AWD
+    name: All-Wheel Drive Module
+    bus: HS-CAN
+    tx_id: 0x703
+    rx_id: 0x70B
+    part_number: N1WT-7H417-AC
+    strategy: N1WT-7J244-AC
+    asbuilt_blocks:
+      - block: "703-162-01"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "0000 0000 00"
+        description: Full-Time 4A / AWD Transfer Case Configuration
+      - block: "703-163-01"
+        did: 0xDE01
+        data_length: 5
+        default_hex: "3100 0000 00"
+        description: AWD Calibration Block
+    parameters: []
+
+  - acronym: BCMC
+    name: Body Control Module C
+    bus: HS-CAN
+    tx_id: 0x6F0
+    rx_id: 0x6F8
+    part_number: N1WT-14D628-AB
+    strategy: N1WT-14G163-AB
+    asbuilt_blocks:
+      - block: "6F0-01-01"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "0000 0000 00"
+        description: Auxiliary Power Distribution & Upfitter Relay Module
+    parameters: []
+
+  - acronym: ABS
+    name: Anti-Lock Brake System Module
+    bus: HS-CAN
+    tx_id: 0x760
+    rx_id: 0x768
+    part_number: N1WT-2C219-AE
+    strategy: N1WT-2D053-AE
+    asbuilt_blocks:
+      - block: "760-01-01"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "4D4E 4152 58"
+        description: ABS / Electric Parking Brake & Terrain Management
+    parameters: []
+
+  - acronym: PSCM
+    name: Power Steering Control Module
+    bus: HS-CAN
+    tx_id: 0x730
+    rx_id: 0x738
+    part_number: N1WT-3F964-AC
+    strategy: N1WT-14D003-AC
+    asbuilt_blocks:
+      - block: "730-01-01"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "0100 0001 00"
+        description: EPAS Steering Assist & Lane Keeping Torque
+    parameters: []
+
+  - acronym: DDM
+    name: Driver Door Module
+    bus: MS-CAN
+    tx_id: 0x740
+    rx_id: 0x748
+    part_number: N1WT-14B531-AD
+    strategy: N1WT-14C064-AD
+    asbuilt_blocks:
+      - block: "740-03-01"
+        did: 0xDE02
+        data_length: 2
+        default_hex: "8000"
+        description: Driver Power-Fold Mirror Auto-Fold Logic
+    parameters:
+      - id: everest_ddm_autofold
+        name: Driver Mirror Auto-Fold on Lock
+        category: Mirrors & Doors
+        block: "740-03-01"
+        byte_index: 0
+        mask: 0xF0
+        risk: low
+        description: Automatically folds side mirrors when locking the Everest.
+        options:
+          - label: Disabled (Factory)
+            value: 0x08
+          - label: Standard Auto-Fold
+            value: 0x0A
+          - label: Lincoln Style (Unfold on Door Close)
+            value: 0x0C
+
+  - acronym: PDM
+    name: Passenger Door Module
+    bus: MS-CAN
+    tx_id: 0x741
+    rx_id: 0x749
+    part_number: N1WT-14B533-AD
+    strategy: N1WT-14C064-AD
+    asbuilt_blocks:
+      - block: "741-03-01"
+        did: 0xDE02
+        data_length: 2
+        default_hex: "8000"
+        description: Passenger Power-Fold Mirror Auto-Fold Logic
+    parameters: []
+
+  - acronym: ACM
+    name: Audio Control Module
+    bus: MS-CAN
+    tx_id: 0x727
+    rx_id: 0x72F
+    part_number: N1WT-19C107-CA
+    strategy: N1WT-14C044-CA
+    asbuilt_blocks:
+      - block: "727-01-01"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "1801 3808 00"
+        description: Audio Output EQ & Active Noise Control
+    parameters: []
+
+  - acronym: HVAC
+    name: Heating Ventilation Air Conditioning
+    bus: MS-CAN
+    tx_id: 0x733
+    rx_id: 0x73B
+    part_number: N1WT-18C612-AC
+    strategy: N1WT-18D619-AC
+    asbuilt_blocks:
+      - block: "733-01-01"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "0001 0000 00"
+        description: Dual-Zone & Rear HVAC Climate Control
+    parameters: []
+
+  - acronym: RGTM
+    name: Rear Gate Trunk Module
+    bus: MS-CAN
+    tx_id: 0x775
+    rx_id: 0x77D
+    part_number: N1WT-14B673-AB
+    strategy: N1WT-14G087-AB
+    asbuilt_blocks:
+      - block: "775-01-01"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "0100 0000 00"
+        description: Power Liftgate / Hands-Free Kick Sensor
+    parameters: []

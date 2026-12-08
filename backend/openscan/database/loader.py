@@ -222,6 +222,7 @@ class VehicleDatabase:
 
         # 2. Ford WMI + VDS prefix heuristics
         prefix_rules: list[tuple[tuple[str, ...], str]] = [
+            (("MNARXX", "MNA"), "ford_everest_2022_2026"),
             (("1FT", "1FM5K"), "ford_f150_2015_2020"),
             (("1FADP", "WF0"), "ford_focus_2012_2018"),
             (("1FA6P", "1FATP"), "ford_mustang_2015_2023"),
