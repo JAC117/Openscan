@@ -69,19 +69,19 @@ def ensure_frontend_build(*, force_rebuild: bool = False) -> None:
     if dist_index.exists() and not force_rebuild:
         return
 
-    npm = shutil.which("npm") or shutil.which("npm.cmd")
+    npm = (shutil.which("npm.cmd") if os.name == "nt" else None) or shutil.which("npm")
     if not npm:
         raise RuntimeError(
-            "Node.js / npm is required to build the frontend UI on first launch. "
-            "Install Node.js 20+ from https://nodejs.org and re-run."
+            "Node.js / npm is required only when rebuilding the frontend (--rebuild). "
+            "Run 'git pull' to get the pre-built frontend/dist bundle, or install Node.js 20+ from https://nodejs.org."
         )
 
     if not (FRONTEND_DIR / "node_modules").exists():
         print("[Openscan] Installing frontend dependencies (npm install) ...")
-        subprocess.run([npm, "install"], cwd=str(FRONTEND_DIR), check=True)
+        subprocess.run([npm, "install"], cwd=str(FRONTEND_DIR), check=True, shell=(os.name == "nt"))
 
     print("[Openscan] Building frontend production bundle (npm run build) ...")
-    subprocess.run([npm, "run", "build"], cwd=str(FRONTEND_DIR), check=True)
+    subprocess.run([npm, "run", "build"], cwd=str(FRONTEND_DIR), check=True, shell=(os.name == "nt"))
 
 
 def find_available_port(preferred: int, host: str = "127.0.0.1") -> int:
