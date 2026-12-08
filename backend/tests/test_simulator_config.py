@@ -105,3 +105,26 @@ def test_uploaded_custom_modules_visible_in_openscan_app(tmp_path) -> None:
     finally:
         server.stop()
 
+
+def test_blank_vehicle_profile_only_exposes_uploaded_modules(tmp_path) -> None:
+    """Blank vehicle starts with 0 modules so uploading a single .abt exposes only that module."""
+    from openscan.api.app import create_app
+
+    server = Elm327TcpSimulatorServer(profile_id="blank_vehicle", host="127.0.0.1", port=0)
+    server.start()
+    try:
+        assert server.status()["modules"] == []
+        awd_abt = ";Block 1\r\n703Q2G1000000000050\r\n"
+        server.load_uploaded_file("MNARXXMAWRSR38573_AWD_20260604_160705.abt", awd_abt.encode("utf-8"))
+        assert len(server.status()["modules"]) == 1
+
+        main_app = create_app(backup_dir=tmp_path / "backups")
+        with TestClient(main_app) as client:
+            client.post("/api/v1/connection/connect", json={"adapter_type": "elm327", "port": server.url})
+            scan = client.post("/api/v1/vehicle/scan").json()
+            assert scan["vin"] == "MNARXXMAWRSR38573"
+            assert [m["acronym"] for m in scan["modules"]] == ["AWD"]
+    finally:
+        server.stop()
+
+

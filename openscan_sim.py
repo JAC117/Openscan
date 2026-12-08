@@ -46,7 +46,7 @@ def main() -> int:
     from simulator.web_ui import create_simulator_app
 
     db = VehicleDatabase()
-    profile_ids = [p.id for p in db.list_profiles()]
+    profile_ids = ["blank_vehicle", *[p.id for p in db.list_profiles()]]
 
     parser = argparse.ArgumentParser(description="Openscan Standalone Virtual Ford ECU Simulator")
     parser.add_argument(

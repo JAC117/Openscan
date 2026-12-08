@@ -321,22 +321,13 @@ class DiagnosticSessionManager:
 
             # 1. Auto-detect VIN directly from the connected vehicle
             detected_vin = self._probe_vin(adapter, uds)
-            base_profile = self.active_profile
-            if detected_vin:
-                matched = self.db.match_profile_by_vin(detected_vin)
-                if matched is not None:
-                    base_profile = matched
+            matched_profile = self.db.match_profile_by_vin(detected_vin) if detected_vin else None
 
-            if base_profile is None:
-                profiles = self.db.list_profiles()
-                if not profiles:
-                    raise RuntimeError("No vehicle profiles available in database")
-                base_profile = profiles[0]
-
-            # Build candidate module list: matched profile modules + all standard Ford CAN IDs
-            candidates_by_tx: dict[int, ModuleDefinition] = {
-                m.tx_id: m for m in base_profile.modules
-            }
+            # Build candidate module list: matched profile modules (if any) + all standard Ford CAN IDs
+            candidates_by_tx: dict[int, ModuleDefinition] = {}
+            if matched_profile is not None:
+                for m in matched_profile.modules:
+                    candidates_by_tx[m.tx_id] = m
             for tx_id, (acronym, full_name, bus_name) in STANDARD_FORD_MODULES.items():
                 if tx_id not in candidates_by_tx:
                     candidates_by_tx[tx_id] = ModuleDefinition(
@@ -365,7 +356,9 @@ class DiagnosticSessionManager:
                         strat_raw = uds.read_data_by_identifier(mod.tx_id, mod.rx_id, DID_STRATEGY)
                         if detected_vin is None:
                             vin_raw = uds.read_data_by_identifier(mod.tx_id, mod.rx_id, DID_VIN)
-                            detected_vin = vin_raw.decode("ascii", errors="ignore").strip("\x00 ")
+                            cand = vin_raw.decode("ascii", errors="ignore").strip("\x00 ").upper()
+                            if len(cand) >= 11:
+                                detected_vin = cand
 
                         block_defs = self._read_dynamic_block_defs(
                             uds, mod.tx_id, mod.rx_id, mod.asbuilt_blocks
@@ -399,17 +392,32 @@ class DiagnosticSessionManager:
                     except Exception:
                         continue
 
-            self.vin = detected_vin or base_profile.sample_vin
-            self.active_profile = VehicleProfile(
-                id=base_profile.id,
-                make=base_profile.make,
-                model=base_profile.model,
-                years=base_profile.years,
-                platform=base_profile.platform,
-                sample_vin=self.vin,
-                description=base_profile.description,
-                modules=active_modules if active_modules else base_profile.modules,
-            )
+            if matched_profile is None and detected_vin:
+                matched_profile = self.db.match_profile_by_vin(detected_vin)
+
+            self.vin = detected_vin or (matched_profile.sample_vin if matched_profile else "UNKNOWN")
+            if matched_profile is not None:
+                self.active_profile = VehicleProfile(
+                    id=matched_profile.id,
+                    make=matched_profile.make,
+                    model=matched_profile.model,
+                    years=matched_profile.years,
+                    platform=matched_profile.platform,
+                    sample_vin=self.vin,
+                    description=matched_profile.description,
+                    modules=active_modules,
+                )
+            else:
+                self.active_profile = VehicleProfile(
+                    id="detected_vehicle",
+                    make="Ford / Mazda",
+                    model=f"Detected Vehicle ({self.vin})" if self.vin != "UNKNOWN" else "Blank Vehicle",
+                    years=[2026],
+                    platform="CAN",
+                    sample_vin=self.vin,
+                    description="Auto-detected CAN vehicle",
+                    modules=active_modules,
+                )
             return ScanResponse(
                 vin=self.vin,
                 profile_id=self.active_profile.id,

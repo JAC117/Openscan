@@ -12,10 +12,30 @@ import zipfile
 from openscan.asbuilt.checksum import parse_block_label
 from openscan.asbuilt.formats import parse_asbuilt_auto
 from openscan.database.ford_modules import DID_ASBUILT_MANIFEST, STANDARD_FORD_MODULES
-from openscan.database.loader import AsBuiltBlockDefinition, ModuleDefinition, VehicleDatabase
+from openscan.database.loader import (
+    AsBuiltBlockDefinition,
+    ModuleDefinition,
+    VehicleDatabase,
+    VehicleProfile,
+)
 from openscan.protocols.isotp import FlowControlFrame, IsoTpReassembler, segment_isotp
 from openscan.protocols.uds import DID_VIN
 from simulator.virtual_ford import VirtualFordAdapter, _SimulatedEcu
+
+BLANK_PROFILE_ID = "blank_vehicle"
+
+
+def _make_blank_profile() -> VehicleProfile:
+    return VehicleProfile(
+        id=BLANK_PROFILE_ID,
+        make="Custom",
+        model="Blank Vehicle (Upload Only)",
+        years=[2026],
+        platform="Custom",
+        sample_vin="00000000000000000",
+        description="Empty vehicle with 0 starter modules — upload .abt / .ab / Master_Backup.zip files to populate.",
+        modules=[],
+    )
 
 
 class _ClientState:
@@ -41,7 +61,7 @@ class Elm327TcpSimulatorServer:
     ) -> None:
         self.db = VehicleDatabase()
         self._lock = threading.RLock()
-        self.profile = self.db.get_profile(profile_id)
+        self.profile = self._resolve_profile(profile_id)
         self.virtual = VirtualFordAdapter(self.profile)
         self.virtual.connect()
         self.custom_vin: str | None = None
@@ -54,6 +74,11 @@ class Elm327TcpSimulatorServer:
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
         self.actual_port: int = port
+
+    def _resolve_profile(self, profile_id: str) -> VehicleProfile:
+        if profile_id == BLANK_PROFILE_ID:
+            return _make_blank_profile()
+        return self.db.get_profile(profile_id)
 
     @property
     def url(self) -> str:
@@ -78,12 +103,14 @@ class Elm327TcpSimulatorServer:
                             "dtc_count": len(ecu.dtcs),
                         }
                     )
-            return {
-                "endpoint": self.url,
-                "profile_id": self.profile.id,
-                "vehicle_name": self.profile.display_name,
-                "vin": self.active_vin,
-                "available_profiles": [
+            available_profiles = [
+                {
+                    "id": BLANK_PROFILE_ID,
+                    "display_name": "Blank Vehicle (Upload Only)",
+                    "sample_vin": "00000000000000000",
+                    "module_count": 0,
+                },
+                *[
                     {
                         "id": p.id,
                         "display_name": p.display_name,
@@ -92,13 +119,24 @@ class Elm327TcpSimulatorServer:
                     }
                     for p in self.db.list_profiles()
                 ],
+            ]
+            return {
+                "endpoint": self.url,
+                "profile_id": self.profile.id,
+                "vehicle_name": (
+                    "Blank Vehicle (Upload Only)"
+                    if self.profile.id == BLANK_PROFILE_ID
+                    else self.profile.display_name
+                ),
+                "vin": self.active_vin,
+                "available_profiles": available_profiles,
                 "modules": modules,
                 "uploaded_files": list(self.uploaded_files),
             }
 
     def switch_profile(self, profile_id: str, custom_vin: str | None = None) -> dict[str, Any]:
         with self._lock:
-            new_profile = self.db.get_profile(profile_id)
+            new_profile = self._resolve_profile(profile_id)
             new_virtual = VirtualFordAdapter(new_profile)
             new_virtual.connect()
 
