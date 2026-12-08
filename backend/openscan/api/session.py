@@ -67,6 +67,7 @@ from .models import (
     ParsedBlockOut,
     ParseFileResponse,
     PidDefinitionOut,
+    ReferenceParameterOut,
     ScanResponse,
     ServiceProcedureOut,
     ServiceProcedureRunResponse,
@@ -495,6 +496,11 @@ class DiagnosticSessionManager:
                     )
                 )
 
+            ref_params = [
+                ReferenceParameterOut(name=r["name"], reference_value=r["reference_value"])
+                for r in self.db.load_reference_parameters(profile.id, mod.acronym)
+            ]
+
             return ModuleAsBuiltResponse(
                 acronym=mod.acronym,
                 name=mod.name,
@@ -504,6 +510,7 @@ class DiagnosticSessionManager:
                 strategy=disc.strategy if disc else mod.strategy,
                 blocks=blocks_out,
                 parameters=self._decode_parameters(mod, live_blocks),
+                reference_parameters=ref_params,
             )
 
     def _parse_proposed_blocks(

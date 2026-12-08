@@ -497,7 +497,10 @@ export function App() {
                           }`}
                         >
                           <Sliders className="h-3.5 w-3.5" />
-                          Plain-English ({activeModule.parameters.length})
+                          Plain-English (
+                          {activeModule.parameters.length +
+                            (activeModule.reference_parameters?.length ?? 0)}
+                          )
                         </button>
                         <button
                           onClick={() => setActiveTab("hex")}
@@ -559,6 +562,7 @@ export function App() {
                     {activeTab === "plain" ? (
                       <PlainEnglishEditor
                         parameters={activeModule.parameters}
+                        referenceParameters={activeModule.reference_parameters}
                         liveBlocks={liveBlocks}
                         stagedBlocks={stagedBlocks}
                         onUpdateBlock={handleUpdateBlock}

@@ -247,3 +247,52 @@ class VehicleDatabase:
                 best_profile = profile
         return best_profile
 
+    def load_reference_parameters(
+        self, profile_id: str, module_acronym: str
+    ) -> list[dict[str, str]]:
+        """Load decoded read-only reference parameter names/values (e.g. from dumps2.zip)."""
+        if profile_id != "ford_everest_2022_2026":
+            return []
+
+        ref_dir = self.database_dir / "references" / "everest_params"
+        if not ref_dir.exists():
+            return []
+
+        acronym_to_file = {
+            "BCM": "BdyCM.params.txt",
+            "BDYCM": "BdyCM.params.txt",
+            "APIM": "APIM.params.txt",
+            "IPC": "IPC.params.txt",
+            "IPMA": "IPMA.params.txt",
+            "RCM": "RCM.params.txt",
+        }
+        filename = acronym_to_file.get(module_acronym.upper())
+        if not filename:
+            return []
+        ref_path = ref_dir / filename
+        if not ref_path.exists():
+            return []
+
+        results: list[dict[str, str]] = []
+        seen: set[str] = set()
+        for raw_line in ref_path.read_text(encoding="utf-8", errors="replace").splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            # Strip leading memory address token (e.g. "0x01aa568b  Name = Value")
+            parts = line.split(None, 1)
+            body = parts[1].strip() if len(parts) == 2 and parts[0].startswith("0x") else line
+            if "=" not in body:
+                continue
+            name, value = body.split("=", 1)
+            name = name.strip()
+            value = value.strip()
+            if not name or name.lower() in seen:
+                continue
+            seen.add(name.lower())
+            results.append({"name": name, "reference_value": value})
+
+        results.sort(key=lambda r: r["name"].lower())
+        return results
+
+

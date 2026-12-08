@@ -97,6 +97,11 @@ class AsBuiltBlockOut(BaseModel):
     description: str
 
 
+class ReferenceParameterOut(BaseModel):
+    name: str
+    reference_value: str
+
+
 class ModuleAsBuiltResponse(BaseModel):
     acronym: str
     name: str
@@ -106,6 +111,7 @@ class ModuleAsBuiltResponse(BaseModel):
     strategy: str
     blocks: list[AsBuiltBlockOut]
     parameters: list[DecodedParameter]
+    reference_parameters: list[ReferenceParameterOut] = []
 
 
 class AsBuiltEditRequest(BaseModel):

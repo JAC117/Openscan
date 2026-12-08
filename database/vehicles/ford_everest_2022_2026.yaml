@@ -479,6 +479,26 @@ modules:
         description: EPAS Steering Assist & Lane Keeping Torque
     parameters: []
 
+  - acronym: RCM
+    name: Restraints Control Module
+    bus: HS-CAN
+    tx_id: 0x737
+    rx_id: 0x73F
+    part_number: N1WT-14B321-AE
+    strategy: N1WT-14C028-AE
+    asbuilt_blocks:
+      - block: "737-02-01"
+        did: 0xDE01
+        data_length: 5
+        default_hex: "C7EA E535 F0"
+        description: Airbag, Pretensioner & Seatbelt Sensor Configuration
+      - block: "737-02-02"
+        did: 0xDE02
+        data_length: 5
+        default_hex: "3EE2 8904 00"
+        description: Curtain Airbags & RHD Restraints Configuration
+    parameters: []
+
   - acronym: DDM
     name: Driver Door Module
     bus: MS-CAN

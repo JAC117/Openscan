@@ -78,6 +78,11 @@ export interface AsBuiltBlock {
   description: string;
 }
 
+export interface ReferenceParameter {
+  name: string;
+  reference_value: string;
+}
+
 export interface ModuleAsBuilt {
   acronym: string;
   name: string;
@@ -87,6 +92,7 @@ export interface ModuleAsBuilt {
   strategy: string;
   blocks: AsBuiltBlock[];
   parameters: DecodedParameter[];
+  reference_parameters?: ReferenceParameter[];
 }
 
 export interface BlockDiff {
