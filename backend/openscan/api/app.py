@@ -91,7 +91,7 @@ def create_app(backup_dir: Path | None = None) -> FastAPI:
                 baudrate=req.baudrate,
                 channel=req.channel,
             )
-        except (ValueError, KeyError, RuntimeError) as exc:
+        except (ValueError, KeyError, RuntimeError, OSError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.post("/api/v1/connection/disconnect", response_model=ConnectionStatus)

@@ -56,6 +56,65 @@ class Elm327StnAdapter(TransportAdapter):
         raw = self._serial.read_until(b">").decode("ascii", errors="ignore")
         return raw.replace("\r", "\n").replace(">", "").strip()
 
+    def _probe_serial_baudrate(self) -> tuple[Any, int, str]:
+        """Try common ELM327 / STN / OBDLink / vLinker baud rates on a real COM/tty port."""
+        candidates: list[int] = []
+        for b in (self.baudrate, 115200, 38400, 500000, 9600, 230400, 57600):
+            if b not in candidates:
+                candidates.append(b)
+
+        last_err: Exception | None = None
+        for baud in candidates:
+            ser: Any = None
+            try:
+                ser = serial.Serial(
+                    port=self.port,
+                    baudrate=baud,
+                    timeout=0.7,
+                    write_timeout=1.0,
+                )
+                # Wake adapter & probe non-destructively with ATI
+                ser.reset_input_buffer()
+                ser.reset_output_buffer()
+                ser.write(b"\r")
+                ser.flush()
+                time.sleep(0.1)
+                ser.read_until(b">")
+
+                ser.reset_input_buffer()
+                ser.write(b"ATI\r")
+                ser.flush()
+                raw = ser.read_until(b">").decode("ascii", errors="ignore")
+                upper = raw.upper()
+                if any(tok in upper for tok in ("ELM", "STN", "OBDLINK", "VLINKER", "OK", ">")):
+                    ser.timeout = self.timeout
+                    return ser, baud, raw.replace("\r", "\n").replace(">", "").strip()
+                ser.close()
+            except Exception as exc:
+                last_err = exc
+                if ser is not None:
+                    try:
+                        ser.close()
+                    except Exception:
+                        pass
+                # If the OS refused to open the port (e.g. Access Denied / port in use), fail fast
+                if isinstance(exc, serial.SerialException) and (
+                    "access is denied" in str(exc).lower()
+                    or "permission" in str(exc).lower()
+                    or "could not open port" in str(exc).lower()
+                ):
+                    raise RuntimeError(
+                        f"Could not open {self.port}: {exc}. "
+                        "Make sure FORScan or any other OBD app is closed."
+                    ) from exc
+
+        detail = f" ({last_err})" if last_err else ""
+        raise RuntimeError(
+            f"No ELM327 / STN adapter responded on {self.port} at baud rates "
+            f"{candidates}{detail}. Verify the adapter is plugged into the vehicle (key ON) "
+            "and no other app is using the COM port."
+        )
+
     def connect(self) -> None:
         if "://" in self.port:
             self._serial = serial.serial_for_url(
@@ -63,15 +122,17 @@ class Elm327StnAdapter(TransportAdapter):
                 baudrate=self.baudrate,
                 timeout=self.timeout,
             )
+            self._firmware = self._send_at("ATZ", wait=0.4) or "ELM327"
         else:
-            self._serial = serial.Serial(
-                port=self.port,
-                baudrate=self.baudrate,
-                timeout=self.timeout,
-            )
+            ser, detected_baud, ati_resp = self._probe_serial_baudrate()
+            self._serial = ser
+            self.baudrate = detected_baud
+            # Full reset with generous wait for real hardware reboot
+            atz_resp = self._send_at("ATZ", wait=0.9)
+            self._firmware = (atz_resp or ati_resp or "ELM327").splitlines()[0].strip()
+
         self._is_stn = False
         self._user1_mscan_configured = False
-        self._firmware = self._send_at("ATZ", wait=0.4) or "ELM327"
         for init_cmd in ("ATE0", "ATL0", "ATS0", "ATH1", "ATAL", "ATCAF1", "ATSP6"):
             self._send_at(init_cmd)
 
