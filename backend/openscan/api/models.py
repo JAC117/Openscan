@@ -273,6 +273,7 @@ class LiveDataSampleResponse(BaseModel):
     timestamp: str
     epoch_ms: int
     points: list[LiveDataPointOut]
+    errors: dict[str, str] = {}
 
 
 class ServiceProcedureOut(BaseModel):

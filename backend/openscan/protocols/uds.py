@@ -35,6 +35,7 @@ RESET_KEY_OFF_ON = 0x02
 RESET_SOFT = 0x03
 
 UDS_SERVICE_NAMES: dict[int, str] = {
+    0x01: "OBD-II Mode 01",
     0x10: "DiagnosticSessionControl",
     0x11: "ECUReset",
     0x14: "ClearDiagnosticInformation",
@@ -84,6 +85,8 @@ def describe_uds_payload(payload: bytes) -> str:
     name = UDS_SERVICE_NAMES.get(base_sid, f"SID 0x{sid:02X}")
     suffix = " OK" if is_resp else ""
 
+    if base_sid == 0x01 and len(payload) >= 2:
+        return f"{name}{suffix} PID 0x{payload[1]:02X}"
     if base_sid in (SID_READ_DATA_BY_IDENTIFIER, SID_WRITE_DATA_BY_IDENTIFIER) and len(payload) >= 3:
         did = (payload[1] << 8) | payload[2]
         return f"{name}{suffix} DID 0x{did:04X}"
@@ -165,6 +168,14 @@ class UdsClient:
         if len(resp) < 3 or ((resp[1] << 8) | resp[2]) != did:
             raise RuntimeError(f"UDS ReadDataByIdentifier DID mismatch for 0x{did:04X}")
         return resp[3:]
+
+    def read_obd_mode01(self, tx_id: int, rx_id: int, pid: int) -> bytes:
+        """Standard OBD-II Mode 01 (SAE J1979 Show Current Data): 01 <PID> -> 41 <PID> <data...>."""
+        req = bytes([0x01, pid & 0xFF])
+        resp = self._request(tx_id, rx_id, req)
+        if len(resp) < 2 or resp[1] != (pid & 0xFF):
+            raise RuntimeError(f"OBD-II Mode 01 PID mismatch for 0x{pid:02X}")
+        return resp[2:]
 
     def write_data_by_identifier(
         self, tx_id: int, rx_id: int, did: int, data: bytes

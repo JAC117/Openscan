@@ -240,6 +240,7 @@ export interface LiveDataSampleResponse {
   timestamp: string;
   epoch_ms: number;
   points: LiveDataPoint[];
+  errors?: Record<string, string>;
 }
 
 export interface ServiceProcedure {

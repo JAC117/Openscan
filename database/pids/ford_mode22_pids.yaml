@@ -1,5 +1,189 @@
-# Community Ford Mode 22 UDS Live Data PID Definitions
+# Community Ford Mode 22 UDS & OBD-II Live Data PID Definitions
 pids:
+  # --- Standard Ford PCM (0x7E0) Powertrain Live PIDs (UDS 0x22 0xF4xx with auto OBD-II Mode 01 fallback) ---
+  - id: pcm_battery_voltage
+    name: Control Module Voltage (PCM)
+    module: PCM
+    did: 0xF442
+    unit: V
+    scale: 0.001
+    offset: 0.0
+    signed: false
+    min_value: 9.0
+    max_value: 16.0
+    color: "#38bdf8"
+    description: Live battery / system voltage measured directly by the Powertrain Control Module (OBD PID 0x42).
+
+  - id: pcm_engine_rpm
+    name: Engine Speed (RPM)
+    module: PCM
+    did: 0xF40C
+    unit: RPM
+    scale: 0.25
+    offset: 0.0
+    signed: false
+    min_value: 0.0
+    max_value: 6000.0
+    color: "#f59e0b"
+    description: Live engine rotational speed from the PCM (OBD PID 0x0C).
+
+  - id: pcm_coolant_temp
+    name: Engine Coolant Temperature
+    module: PCM
+    did: 0xF405
+    unit: °C
+    scale: 1.0
+    offset: -40.0
+    signed: false
+    min_value: 0.0
+    max_value: 120.0
+    color: "#fb7185"
+    description: Engine coolant temperature sensor reading from the PCM (OBD PID 0x05).
+
+  - id: pcm_vehicle_speed
+    name: Vehicle Speed
+    module: PCM
+    did: 0xF40D
+    unit: km/h
+    scale: 1.0
+    offset: 0.0
+    signed: false
+    min_value: 0.0
+    max_value: 200.0
+    color: "#22d3ee"
+    description: Vehicle road speed reported by the PCM (OBD PID 0x0D).
+
+  - id: pcm_engine_load
+    name: Calculated Engine Load
+    module: PCM
+    did: 0xF404
+    unit: "%"
+    scale: 0.392157
+    offset: 0.0
+    signed: false
+    min_value: 0.0
+    max_value: 100.0
+    color: "#a78bfa"
+    description: Calculated engine load percentage from the PCM (OBD PID 0x04).
+
+  - id: pcm_intake_temp
+    name: Intake Air Temperature (IAT)
+    module: PCM
+    did: 0xF40F
+    unit: °C
+    scale: 1.0
+    offset: -40.0
+    signed: false
+    min_value: -20.0
+    max_value: 90.0
+    color: "#34d399"
+    description: Intake air temperature measured by the PCM (OBD PID 0x0F).
+
+  - id: pcm_boost_map
+    name: Intake Manifold Pressure (MAP)
+    module: PCM
+    did: 0xF40B
+    unit: kPa
+    scale: 1.0
+    offset: 0.0
+    signed: false
+    min_value: 0.0
+    max_value: 255.0
+    color: "#60a5fa"
+    description: Intake manifold absolute pressure / turbo boost from the PCM (OBD PID 0x0B).
+
+  - id: pcm_fuel_rail_pressure
+    name: Fuel Rail Gauge Pressure
+    module: PCM
+    did: 0xF423
+    unit: kPa
+    scale: 10.0
+    offset: 0.0
+    signed: false
+    min_value: 0.0
+    max_value: 250000.0
+    color: "#facc15"
+    description: High-pressure common rail diesel / GDI fuel rail pressure (OBD PID 0x23).
+
+  - id: pcm_throttle_pos
+    name: Throttle Position
+    module: PCM
+    did: 0xF411
+    unit: "%"
+    scale: 0.392157
+    offset: 0.0
+    signed: false
+    min_value: 0.0
+    max_value: 100.0
+    color: "#fb923c"
+    description: Relative throttle / electronic throttle body position (OBD PID 0x11).
+
+  - id: pcm_ambient_temp
+    name: Ambient Air Temperature (PCM)
+    module: PCM
+    did: 0xF446
+    unit: °C
+    scale: 1.0
+    offset: -40.0
+    signed: false
+    min_value: -20.0
+    max_value: 55.0
+    color: "#2dd4bf"
+    description: Ambient exterior air temperature reported by the PCM (OBD PID 0x46).
+
+  - id: pcm_oil_temp
+    name: Engine Oil Temperature
+    module: PCM
+    did: 0xF45C
+    unit: °C
+    scale: 1.0
+    offset: -40.0
+    signed: false
+    min_value: 0.0
+    max_value: 140.0
+    color: "#f97316"
+    description: Engine oil temperature sensor reading from the PCM (OBD PID 0x5C).
+
+  - id: pcm_baro_pressure
+    name: Barometric Pressure
+    module: PCM
+    did: 0xF433
+    unit: kPa
+    scale: 1.0
+    offset: 0.0
+    signed: false
+    min_value: 70.0
+    max_value: 115.0
+    color: "#94a3b8"
+    description: Ambient barometric pressure measured by the PCM (OBD PID 0x33).
+
+  - id: pcm_fuel_level
+    name: Fuel Tank Level
+    module: PCM
+    did: 0xF42F
+    unit: "%"
+    scale: 0.392157
+    offset: 0.0
+    signed: false
+    min_value: 0.0
+    max_value: 100.0
+    color: "#4ade80"
+    description: Fuel tank level percentage reported by the PCM (OBD PID 0x2F).
+
+  - id: tcm_trans_temp
+    name: Transmission Fluid Temp (TCM)
+    module: TCM
+    did: 0x1E1C
+    unit: °C
+    scale: 0.5
+    offset: -40.0
+    signed: false
+    min_value: 0.0
+    max_value: 130.0
+    color: "#f43f5e"
+    description: Automatic transmission sump fluid temperature measured by the TCM.
+
+  # --- BCM / IPC / APIM / ACM Module Mode 22 PIDs ---
   - id: bcm_battery_voltage
     name: Battery Voltage (VBAT)
     module: BCM

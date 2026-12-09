@@ -12,20 +12,29 @@ interface SampleRow {
   timestamp: string;
   epoch_ms: number;
   values: Record<string, number>;
+  rawHex: Record<string, string>;
 }
 
 const MAX_SAMPLES = 60;
 
+const PREFERRED_DEFAULTS = [
+  "pcm_battery_voltage",
+  "pcm_engine_rpm",
+  "pcm_coolant_temp",
+  "pcm_vehicle_speed",
+  "bcm_battery_voltage",
+  "ipc_engine_rpm",
+  "ipc_coolant_temp",
+  "ipc_vehicle_speed",
+];
+
 export function LiveDataPanel({ vin, onNotify }: LiveDataPanelProps) {
   const [pids, setPids] = useState<PidDefinition[]>([]);
-  const [selectedIds, setSelectedIds] = useState<string[]>([
-    "bcm_battery_voltage",
-    "ipc_engine_rpm",
-    "ipc_coolant_temp",
-    "ipc_vehicle_speed",
-  ]);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [streaming, setStreaming] = useState(true);
   const [samples, setSamples] = useState<SampleRow[]>([]);
+  const [pidErrors, setPidErrors] = useState<Record<string, string>>({});
+  const [pollError, setPollError] = useState<string | null>(null);
   const timerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -36,7 +45,11 @@ export function LiveDataPanel({ vin, onNotify }: LiveDataPanelProps) {
         const avail = new Set(list.map((p) => p.id));
         setSelectedIds((prev) => {
           const valid = prev.filter((id) => avail.has(id));
-          return valid.length > 0 ? valid : list.slice(0, 3).map((p) => p.id);
+          if (valid.length > 0) return valid;
+          // Prefer PCM standard OBD-II/Mode 22 PIDs when PCM is online (all real Ford vehicles),
+          // otherwise fall back to BCM/IPC simulator PIDs.
+          const preferred = PREFERRED_DEFAULTS.filter((id) => avail.has(id)).slice(0, 4);
+          return preferred.length > 0 ? preferred : list.slice(0, 4).map((p) => p.id);
         });
       })
       .catch((err) =>
@@ -52,16 +65,24 @@ export function LiveDataPanel({ vin, onNotify }: LiveDataPanelProps) {
       try {
         const res = await api.sampleLiveData(selectedIds);
         if (cancelled) return;
+        setPollError(null);
+        setPidErrors(res.errors ?? {});
         const map: Record<string, number> = {};
+        const rawMap: Record<string, string> = {};
         for (const pt of res.points) {
           map[pt.pid_id] = pt.value;
+          rawMap[pt.pid_id] = pt.raw_hex;
         }
-        setSamples((prev) => [
-          ...prev.slice(-(MAX_SAMPLES - 1)),
-          { timestamp: res.timestamp, epoch_ms: res.epoch_ms, values: map },
-        ]);
-      } catch {
-        // ignore transient error or disconnect
+        if (res.points.length > 0) {
+          setSamples((prev) => [
+            ...prev.slice(-(MAX_SAMPLES - 1)),
+            { timestamp: res.timestamp, epoch_ms: res.epoch_ms, values: map, rawHex: rawMap },
+          ]);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setPollError(err instanceof Error ? err.message : "Live data polling error");
+        }
       }
       if (!cancelled) {
         timerRef.current = window.setTimeout(() => void pollLoop(), 600);
@@ -114,7 +135,7 @@ export function LiveDataPanel({ vin, onNotify }: LiveDataPanelProps) {
           <Activity className={`h-4 w-4 ${streaming ? "text-emerald-400 animate-pulse" : "text-slate-500"}`} />
           <div>
             <h2 className="text-sm font-semibold text-slate-100">
-              Mode 22 Live Data &amp; Oscilloscope (UDS 0x22)
+              Mode 22 &amp; OBD-II Live Data Oscilloscope
             </h2>
             <p className="text-xs text-slate-400">
               Polling {selectedPids.length} PID(s) • {samples.length} samples buffered
@@ -135,7 +156,10 @@ export function LiveDataPanel({ vin, onNotify }: LiveDataPanelProps) {
             {streaming ? "Pause Stream" : "Start Stream"}
           </button>
           <button
-            onClick={() => setSamples([])}
+            onClick={() => {
+              setSamples([]);
+              setPidErrors({});
+            }}
             className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 text-xs text-slate-300 hover:bg-slate-700 cursor-pointer"
           >
             <Trash2 className="h-3.5 w-3.5" />
@@ -152,10 +176,18 @@ export function LiveDataPanel({ vin, onNotify }: LiveDataPanelProps) {
         </div>
       </div>
 
+      {pollError && (
+        <div className="rounded-lg border border-rose-500/35 bg-rose-500/10 px-3.5 py-2 text-xs text-rose-200">
+          Live data error: {pollError}
+        </div>
+      )}
+
       {/* Live Numeric KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         {selectedPids.map((pid) => {
           const val = latest?.values[pid.id];
+          const rawHex = latest?.rawHex[pid.id];
+          const pidErr = pidErrors[pid.id];
           const series = samples
             .map((s) => s.values[pid.id])
             .filter((v): v is number => v !== undefined);
@@ -169,21 +201,34 @@ export function LiveDataPanel({ vin, onNotify }: LiveDataPanelProps) {
             >
               <div className="flex items-center justify-between text-[11px] text-slate-400">
                 <span className="truncate font-medium">{pid.name}</span>
-                <span className="font-mono text-slate-500">
+                <span className="font-mono text-slate-500 shrink-0 ml-2">
                   {pid.module} {pid.did}
                 </span>
               </div>
-              <div className="mt-1.5 flex items-baseline gap-1.5">
-                <span
-                  className="font-mono text-2xl font-bold"
-                  style={{ color: pid.color }}
-                >
-                  {val !== undefined ? val.toFixed(pid.unit === "V" ? 2 : 1) : "--"}
-                </span>
-                <span className="text-xs text-slate-400">{pid.unit}</span>
+              <div className="mt-1.5 flex items-baseline justify-between gap-2">
+                <div className="flex items-baseline gap-1.5">
+                  <span
+                    className="font-mono text-2xl font-bold"
+                    style={{ color: pidErr && val === undefined ? "#94a3b8" : pid.color }}
+                  >
+                    {val !== undefined ? val.toFixed(pid.unit === "V" ? 2 : 1) : "--"}
+                  </span>
+                  <span className="text-xs text-slate-400">{pid.unit}</span>
+                </div>
+                {pidErr && val === undefined && (
+                  <span
+                    title={pidErr}
+                    className="rounded bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 text-[10px] font-mono text-amber-300 truncate max-w-[110px]"
+                  >
+                    {pidErr}
+                  </span>
+                )}
               </div>
               <div className="mt-1 flex items-center justify-between font-mono text-[10px] text-slate-500">
                 <span>Min: {minVal !== undefined ? minVal.toFixed(1) : "--"}</span>
+                {rawHex ? (
+                  <span className="text-slate-600">0x{rawHex}</span>
+                ) : null}
                 <span>Max: {maxVal !== undefined ? maxVal.toFixed(1) : "--"}</span>
               </div>
             </div>

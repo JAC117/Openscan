@@ -171,6 +171,17 @@ class _SimulatedEcu:
                 return bytes([sid + 0x40, sub, payload[2], payload[3], 0x00])
             return bytes([SID_NEGATIVE_RESPONSE, sid, 0x31])
 
+        if sid == 0x01:
+            if len(payload) != 2:
+                return bytes([SID_NEGATIVE_RESPONSE, sid, 0x13])
+            did = 0xF400 | payload[1]
+            if did in self.dids:
+                return bytes([sid + 0x40, payload[1]]) + self.dids[did]
+            live_val = self._dynamic_live_did(did)
+            if live_val is not None:
+                return bytes([sid + 0x40, payload[1]]) + live_val
+            return bytes([SID_NEGATIVE_RESPONSE, sid, 0x31])
+
         if sid == SID_READ_DATA_BY_IDENTIFIER:
             if len(payload) != 3:
                 return bytes([SID_NEGATIVE_RESPONSE, sid, 0x13])
