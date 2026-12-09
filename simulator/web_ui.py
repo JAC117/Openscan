@@ -145,6 +145,14 @@ SIM_UI_HTML = """<!doctype html>
 
   <script>
     const $ = (id) => document.getElementById(id);
+    function escapeHtml(val) {
+      return String(val ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
     function showToast(ok, msg) {
       const el = $("toast");
       el.className = "toast " + (ok ? "ok" : "err");
@@ -171,11 +179,11 @@ SIM_UI_HTML = """<!doctype html>
 
       $("modRows").innerHTML = data.modules.map((m) => `
         <tr>
-          <td><strong class="mono">${m.acronym}</strong> — ${m.name}</td>
-          <td class="mono ${m.bus === "HS-CAN" ? "hs" : m.bus === "HS2-CAN" ? "hs2" : "ms"}">${m.bus}</td>
-          <td class="mono">${m.tx_id}</td>
-          <td class="mono">${m.asbuilt_blocks}</td>
-          <td class="mono">${m.dtc_count}</td>
+          <td><strong class="mono">${escapeHtml(m.acronym)}</strong> — ${escapeHtml(m.name)}</td>
+          <td class="mono ${m.bus === "HS-CAN" ? "hs" : m.bus === "HS2-CAN" ? "hs2" : "ms"}">${escapeHtml(m.bus)}</td>
+          <td class="mono">${escapeHtml(m.tx_id)}</td>
+          <td class="mono">${escapeHtml(m.asbuilt_blocks)}</td>
+          <td class="mono">${escapeHtml(m.dtc_count)}</td>
         </tr>
       `).join("");
 
@@ -184,12 +192,12 @@ SIM_UI_HTML = """<!doctype html>
       } else {
         $("fileRows").innerHTML = data.uploaded_files.map((f) => `
           <tr>
-            <td class="mono">${f.filename}</td>
-            <td class="mono">.${f.format}</td>
-            <td class="mono">${f.vin || "—"}</td>
-            <td class="mono">${f.total_blocks}</td>
-            <td class="mono" style="color:${f.valid_checksums === f.total_blocks ? "#34d399" : "#fb7185"}">${f.valid_checksums}/${f.total_blocks}</td>
-            <td class="mono">${f.applied_blocks}</td>
+            <td class="mono">${escapeHtml(f.filename)}</td>
+            <td class="mono">.${escapeHtml(f.format)}</td>
+            <td class="mono">${escapeHtml(f.vin || "—")}</td>
+            <td class="mono">${escapeHtml(f.total_blocks)}</td>
+            <td class="mono" style="color:${f.valid_checksums === f.total_blocks ? "#34d399" : "#fb7185"}">${escapeHtml(f.valid_checksums)}/${escapeHtml(f.total_blocks)}</td>
+            <td class="mono">${escapeHtml(f.applied_blocks)}</td>
           </tr>
         `).join("");
       }

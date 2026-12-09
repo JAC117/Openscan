@@ -35,7 +35,7 @@ def test_three_digit_parameter_block_schema_valid() -> None:
             "model": "Everest",
             "years": [2024],
             "platform": "T6.2",
-            "sample_vin": "MNARXXMAWRSR38573",
+            "sample_vin": "MNARXXMAWR0000001",
         },
         "modules": [
             {
@@ -77,16 +77,16 @@ def test_three_digit_parameter_block_schema_valid() -> None:
 
 
 def test_everest_master_backup_evaluated_parameters() -> None:
-    """Verify Next-Gen Everest U704 profile matches MNARXXMAWRSR38573 Master Backup and evaluated Plain-English parameters."""
+    """Verify Next-Gen Everest U704 profile matches MNARXXMAWR0000001 Master Backup and evaluated Plain-English parameters."""
     db = VehicleDatabase()
     everest = db.get_profile("ford_everest_2022_2026")
-    assert everest.sample_vin == "MNARXXMAWRSR38573"
+    assert everest.sample_vin == "MNARXXMAWR0000001"
     assert len(everest.modules) == 29
 
     total_params = sum(len(m.parameters) for m in everest.modules)
     assert total_params >= 53
 
-    # Spot-check key Plain-English parameters evaluated from MNARXXMAWRSR38573 Master Backup & FORScan dumps
+    # Spot-check key Plain-English parameters evaluated from MNARXXMAWR0000001 Master Backup & FORScan dumps
     expected_values = [
         ("BCM", "everest_double_honk", "726-63-02", 0x01),
         ("BCM", "everest_bambi_mode", "726-39-02", 0x00),

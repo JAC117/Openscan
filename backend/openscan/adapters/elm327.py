@@ -357,10 +357,102 @@ class Elm327StnAdapter(TransportAdapter):
 
         raise RuntimeError(f"Could not parse ISO-TP response from 0x{rx_id:03X}: {raw_resp!r}")
 
+    @staticmethod
+    def _decode_st_min(st_min_byte: int) -> float:
+        """Decode ISO 15765-2 STmin byte into seconds (0x00..0x7F ms, 0xF1..0xF9 100..900 us)."""
+        if 0x01 <= st_min_byte <= 0x7F:
+            return st_min_byte / 1000.0
+        if 0xF1 <= st_min_byte <= 0xF9:
+            return (st_min_byte - 0xF0) * 0.0001
+        return 0.0
+
+    def _parse_flow_control(self, fc_resp: str, rx_id: int) -> tuple[int, int, float]:
+        """Parse an ISO-TP Flow Control (0x3x BS STmin) response line from ELM327."""
+        if not fc_resp or "NO DATA" in fc_resp.upper() or "ERROR" in fc_resp.upper():
+            raise TimeoutError(
+                f"No ISO-TP Flow Control from 0x{rx_id:03X}: {fc_resp or 'NO DATA'}"
+            )
+        expected_hdr = f"{rx_id:03X}"
+        for line in fc_resp.splitlines():
+            clean = line.strip().replace(" ", "").upper()
+            if clean.startswith(expected_hdr) and HEX_LINE_RE.match(clean):
+                payload_hex = clean[3:]
+                if len(payload_hex) < 2 or len(payload_hex) % 2 != 0:
+                    continue
+                fc_bytes = bytes.fromhex(payload_hex)
+                self._emit_frame(direction="RX", can_id=rx_id, raw_frame=fc_bytes)
+                if fc_bytes and ((fc_bytes[0] >> 4) & 0x0F) == 0x3:
+                    flow_status = fc_bytes[0] & 0x0F
+                    block_size = fc_bytes[1] if len(fc_bytes) >= 2 else 0
+                    st_min_sec = self._decode_st_min(fc_bytes[2]) if len(fc_bytes) >= 3 else 0.0
+                    return flow_status, block_size, st_min_sec
+        raise RuntimeError(
+            f"Did not receive valid ISO-TP Flow Control from 0x{rx_id:03X}: {fc_resp!r}"
+        )
+
+    def _listen_flow_control_atma(self, rx_id: int, timeout: float = 1.0) -> str:
+        """Listen via filtered ATMA for a follow-up Flow Control frame and always abort back to '>'."""
+        if self._serial is None:
+            raise TimeoutError(
+                f"Cannot wait for ISO-TP Flow Control from 0x{rx_id:03X}: serial transport not open"
+            )
+        old_timeout = getattr(self._serial, "timeout", self.timeout)
+        self._serial.timeout = min(max(timeout, 0.1), 1.0)
+        expected_hdr = f"{rx_id:03X}"
+        found_line: str | None = None
+        in_atma = False
+        try:
+            self._serial.write(b"ATMA\r")
+            self._serial.flush()
+            in_atma = True
+            deadline = time.monotonic() + timeout
+            while time.monotonic() < deadline:
+                raw_line = self._serial.read_until(b"\r").decode("ascii", errors="ignore")
+                if not raw_line:
+                    break
+                clean = raw_line.replace("\n", "").replace(">", "").strip().replace(" ", "").upper()
+                if not clean or not HEX_LINE_RE.match(clean):
+                    continue
+                if clean.startswith(expected_hdr):
+                    payload_hex = clean[3:]
+                    if len(payload_hex) >= 2 and len(payload_hex) % 2 == 0:
+                        pci_type = (int(payload_hex[:2], 16) >> 4) & 0x0F
+                        if pci_type == 0x3:
+                            found_line = clean
+                            break
+        finally:
+            if in_atma:
+                # Any character aborts ATMA monitor mode and returns the '>' prompt
+                self._serial.write(b" \r")
+                self._serial.flush()
+                self._serial.read_until(b">")
+            self._serial.timeout = old_timeout
+
+        if found_line is None:
+            raise TimeoutError(
+                f"Timed out waiting for ISO-TP Flow Control after Wait from 0x{rx_id:03X}"
+            )
+        return found_line
+
+    def _await_flow_control_cts(self, initial_resp: str, rx_id: int, max_wait: int = 10) -> tuple[int, float]:
+        """Handle ISO-TP Flow Control CTS (0x0), Wait (0x1), and Overflow (0x2)."""
+        resp = initial_resp
+        for _ in range(max_wait + 1):
+            flow_status, block_size, st_min_sec = self._parse_flow_control(resp, rx_id)
+            if flow_status == 0x0:
+                return block_size, st_min_sec
+            if flow_status == 0x2:
+                raise RuntimeError(f"ISO-TP Flow Control Overflow from 0x{rx_id:03X}")
+            if flow_status == 0x1:
+                # ECU requested Wait: listen on filtered ATMA and abort cleanly back to '>'
+                resp = self._listen_flow_control_atma(rx_id, timeout=1.0)
+                continue
+            raise RuntimeError(f"Unknown ISO-TP Flow Control status 0x{flow_status:X} from 0x{rx_id:03X}")
+        raise TimeoutError(f"Exceeded {max_wait} ISO-TP Flow Control Wait frames from 0x{rx_id:03X}")
+
     def _send_multiframe_manual(self, tx_id: int, rx_id: int, payload: bytes) -> str:
         """Manually segment multi-frame ISO-TP TX (>7 bytes) using ATCAF0 for non-STN ELM327."""
         tx_frames = segment_isotp(payload)
-        expected_hdr = f"{rx_id:03X}"
         self._send_at("ATCAF0")
         atr_disabled = False
         try:
@@ -368,49 +460,38 @@ class Elm327StnAdapter(TransportAdapter):
             ff = tx_frames[0]
             self._emit_frame(direction="TX", can_id=tx_id, raw_frame=ff, uds_payload=payload)
             fc_resp = self._send_at(ff.hex().upper(), wait=0.02)
-            if not fc_resp or "NO DATA" in fc_resp.upper() or "ERROR" in fc_resp.upper():
-                raise TimeoutError(
-                    f"No ISO-TP Flow Control from 0x{rx_id:03X}: {fc_resp or 'NO DATA'}"
-                )
+            block_size, st_min_sec = self._await_flow_control_cts(fc_resp, rx_id)
 
-            st_min_sec = 0.0
-            got_fc = False
-            for line in fc_resp.splitlines():
-                clean = line.strip().replace(" ", "").upper()
-                if clean.startswith(expected_hdr) and HEX_LINE_RE.match(clean):
-                    fc_bytes = bytes.fromhex(clean[3:])
-                    self._emit_frame(direction="RX", can_id=rx_id, raw_frame=fc_bytes)
-                    if fc_bytes and ((fc_bytes[0] >> 4) & 0x0F) == 0x3:
-                        flow_status = fc_bytes[0] & 0x0F
-                        if flow_status == 0x2:
-                            raise RuntimeError(f"ISO-TP Flow Control Overflow from 0x{rx_id:03X}")
-                        if len(fc_bytes) >= 3 and 1 <= fc_bytes[2] <= 0x7F:
-                            st_min_sec = fc_bytes[2] / 1000.0
-                        got_fc = True
-                        break
-            if not got_fc:
-                raise RuntimeError(
-                    f"Did not receive valid ISO-TP Flow Control from 0x{rx_id:03X}: {fc_resp!r}"
-                )
+            # 2. Send Consecutive Frames honoring Block Size (BS) and STmin
+            cfs = tx_frames[1:]
+            sent_in_block = 0
+            for idx, cf in enumerate(cfs):
+                is_last_overall = idx == len(cfs) - 1
+                is_last_in_block = block_size > 0 and (sent_in_block + 1) >= block_size and not is_last_overall
 
-            # 2. Send intermediate Consecutive Frames without waiting for ECU reply (ATR0)
-            if len(tx_frames) > 2:
-                self._send_at("ATR0")
-                atr_disabled = True
-                for cf in tx_frames[1:-1]:
-                    if st_min_sec > 0 and "://" not in self.port:
-                        time.sleep(st_min_sec)
+                if st_min_sec > 0 and "://" not in self.port:
+                    time.sleep(st_min_sec)
+
+                if is_last_overall or is_last_in_block:
+                    if atr_disabled:
+                        self._send_at("ATR1")
+                        atr_disabled = False
+                    self._emit_frame(direction="TX", can_id=tx_id, raw_frame=cf)
+                    resp = self._send_at(cf.hex().upper(), wait=0.02)
+                    if is_last_overall:
+                        return resp
+                    # End of BS block: wait for next Flow Control CTS before continuing
+                    block_size, st_min_sec = self._await_flow_control_cts(resp, rx_id)
+                    sent_in_block = 0
+                else:
+                    if not atr_disabled:
+                        self._send_at("ATR0")
+                        atr_disabled = True
                     self._emit_frame(direction="TX", can_id=tx_id, raw_frame=cf)
                     self._send_at(cf.hex().upper(), wait=0.005)
-                self._send_at("ATR1")
-                atr_disabled = False
+                    sent_in_block += 1
 
-            # 3. Send final Consecutive Frame with ATR1 to capture the ECU's UDS response
-            if st_min_sec > 0 and "://" not in self.port:
-                time.sleep(st_min_sec)
-            last_cf = tx_frames[-1]
-            self._emit_frame(direction="TX", can_id=tx_id, raw_frame=last_cf)
-            return self._send_at(last_cf.hex().upper(), wait=0.02)
+            raise RuntimeError("ISO-TP multi-frame TX produced no Consecutive Frames")
         finally:
             if atr_disabled:
                 self._send_at("ATR1")
@@ -420,19 +501,26 @@ class Elm327StnAdapter(TransportAdapter):
         if not self._connected:
             raise RuntimeError("Adapter not connected")
 
-        if self._active_pair != (tx_id, rx_id):
-            self._send_at(f"ATSH{tx_id:03X}")
-            self._send_at(f"ATCRA{rx_id:03X}")
-            self._active_pair = (tx_id, rx_id)
+        old_timeout = getattr(self._serial, "timeout", self.timeout) if self._serial is not None else self.timeout
+        if self._serial is not None and timeout > 0:
+            self._serial.timeout = timeout
+        try:
+            if self._active_pair != (tx_id, rx_id):
+                self._send_at(f"ATSH{tx_id:03X}")
+                self._send_at(f"ATCRA{rx_id:03X}")
+                self._active_pair = (tx_id, rx_id)
 
-        if len(payload) > 7 and not self._is_stn:
-            raw_resp = self._send_multiframe_manual(tx_id, rx_id, payload)
-        else:
-            hex_payload = payload.hex().upper()
-            self._emit_frame(direction="TX", can_id=tx_id, raw_frame=payload, uds_payload=payload)
-            raw_resp = self._send_at(hex_payload, wait=0.02)
+            if len(payload) > 7 and not self._is_stn:
+                raw_resp = self._send_multiframe_manual(tx_id, rx_id, payload)
+            else:
+                hex_payload = payload.hex().upper()
+                self._emit_frame(direction="TX", can_id=tx_id, raw_frame=payload, uds_payload=payload)
+                raw_resp = self._send_at(hex_payload, wait=0.02)
 
-        return self._parse_isotp_response(raw_resp, tx_id, rx_id)
+            return self._parse_isotp_response(raw_resp, tx_id, rx_id)
+        finally:
+            if self._serial is not None:
+                self._serial.timeout = old_timeout
 
     def receive_isotp(self, tx_id: int, rx_id: int, timeout: float = 5.0) -> bytes:
         """Listen for a deferred ISO-TP response (after NRC 0x78) using filtered ATMA."""

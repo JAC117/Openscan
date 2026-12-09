@@ -64,30 +64,66 @@ class SocketCanAdapter(TransportAdapter):
             raise ValueError(f"Unsupported CAN bus: {bus}")
         self._current_bus = bus
 
+    @staticmethod
+    def _decode_st_min(st_min_byte: int) -> float:
+        if 0x01 <= st_min_byte <= 0x7F:
+            return st_min_byte / 1000.0
+        if 0xF1 <= st_min_byte <= 0xF9:
+            return (st_min_byte - 0xF0) * 0.0001
+        return 0.0
+
+    def _wait_for_flow_control(self, rx_id: int, timeout: float, max_wait: int = 10) -> tuple[int, float]:
+        """Wait for an ISO-TP Flow Control CTS frame, handling Wait (0x1) and Overflow (0x2)."""
+        wait_count = 0
+        fc_deadline = time.monotonic() + timeout
+        while time.monotonic() < fc_deadline:
+            rx_msg = self._bus.recv(timeout=max(0.05, fc_deadline - time.monotonic()))
+            if not rx_msg or rx_msg.arbitration_id != rx_id:
+                continue
+            fc_bytes = bytes(rx_msg.data)
+            self._emit_frame(direction="RX", can_id=rx_id, raw_frame=fc_bytes)
+            if not fc_bytes or ((fc_bytes[0] >> 4) & 0x0F) != 0x3:
+                continue
+            flow_status = fc_bytes[0] & 0x0F
+            if flow_status == 0x0:
+                block_size = fc_bytes[1] if len(fc_bytes) >= 2 else 0
+                st_min_sec = self._decode_st_min(fc_bytes[2]) if len(fc_bytes) >= 3 else 0.0
+                return block_size, st_min_sec
+            if flow_status == 0x2:
+                raise RuntimeError(f"ISO-TP Flow Control Overflow from 0x{rx_id:03X}")
+            if flow_status == 0x1:
+                wait_count += 1
+                if wait_count > max_wait:
+                    raise TimeoutError(
+                        f"Exceeded {max_wait} ISO-TP Flow Control Wait frames from 0x{rx_id:03X}"
+                    )
+                fc_deadline = time.monotonic() + timeout
+                continue
+            raise RuntimeError(f"Unknown ISO-TP Flow Control status 0x{flow_status:X} from 0x{rx_id:03X}")
+        raise TimeoutError(f"SocketCAN timeout waiting for ISO-TP Flow Control from 0x{rx_id:03X}")
+
     def send_isotp(self, tx_id: int, rx_id: int, payload: bytes, timeout: float = 2.0) -> bytes:
         if not self._connected or self._bus is None or can is None:
             raise RuntimeError("SocketCanAdapter is not connected")
 
         tx_frames = segment_isotp(payload)
-        for idx, frame in enumerate(tx_frames):
-            msg = can.Message(arbitration_id=tx_id, data=frame, is_extended_id=False)
-            self._bus.send(msg)
-            self._emit_frame(
-                direction="TX",
-                can_id=tx_id,
-                raw_frame=frame,
-                uds_payload=payload if idx == 0 else None,
-            )
-            if idx == 0 and len(tx_frames) > 1:
-                # Wait for Flow Control from ECU before sending Consecutive Frames
-                fc_deadline = time.monotonic() + timeout
-                while time.monotonic() < fc_deadline:
-                    rx_msg = self._bus.recv(timeout=max(0.05, fc_deadline - time.monotonic()))
-                    if rx_msg and rx_msg.arbitration_id == rx_id:
-                        fc_bytes = bytes(rx_msg.data)
-                        self._emit_frame(direction="RX", can_id=rx_id, raw_frame=fc_bytes)
-                        if (fc_bytes[0] >> 4) == 0x3:
-                            break
+        first = tx_frames[0]
+        self._bus.send(can.Message(arbitration_id=tx_id, data=first, is_extended_id=False))
+        self._emit_frame(direction="TX", can_id=tx_id, raw_frame=first, uds_payload=payload)
+
+        if len(tx_frames) > 1:
+            block_size, st_min_sec = self._wait_for_flow_control(rx_id, timeout=timeout)
+            cfs = tx_frames[1:]
+            sent_in_block = 0
+            for idx, frame in enumerate(cfs):
+                if st_min_sec > 0:
+                    time.sleep(st_min_sec)
+                self._bus.send(can.Message(arbitration_id=tx_id, data=frame, is_extended_id=False))
+                self._emit_frame(direction="TX", can_id=tx_id, raw_frame=frame)
+                sent_in_block += 1
+                if block_size > 0 and sent_in_block >= block_size and idx < len(cfs) - 1:
+                    block_size, st_min_sec = self._wait_for_flow_control(rx_id, timeout=timeout)
+                    sent_in_block = 0
 
         return self.receive_isotp(tx_id, rx_id, timeout=timeout)
 

@@ -5,6 +5,7 @@ vehicle:
   years: [2015, 2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023]
   platform: S550
   sample_vin: 1FA6P8CF5K5198765
+  vin_prefixes: ["1FA6P", "1FATP"]
   description: 6th Generation Ford Mustang (S550) starter As-Built configuration database.
 
 modules:

@@ -5,10 +5,12 @@ from __future__ import annotations
 import asyncio
 from contextlib import asynccontextmanager
 from pathlib import Path
+import re
+from urllib.parse import urlparse
 
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from .models import (
@@ -56,13 +58,37 @@ def create_app(backup_dir: Path | None = None) -> FastAPI:
         lifespan=lifespan,
     )
 
+    local_origin_re = re.compile(r"^https?://(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$", re.IGNORECASE)
+
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_origin_regex=local_origin_re.pattern,
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Content-Type", "Authorization"],
     )
+
+    @app.middleware("http")
+    async def enforce_local_origin(request: Request, call_next):
+        if request.method in ("POST", "PUT", "PATCH", "DELETE"):
+            origin = request.headers.get("origin")
+            if origin and not local_origin_re.match(origin):
+                # Permit same-origin LAN access (e.g. phone/tablet on http://192.168.x.x:8000)
+                parsed = urlparse(origin)
+                req_host = (request.headers.get("host") or "").strip().lower()
+                origin_host = (parsed.netloc or "").strip().lower()
+                is_same_origin = (
+                    parsed.scheme in ("http", "https")
+                    and bool(origin_host)
+                    and bool(req_host)
+                    and origin_host == req_host
+                )
+                if not is_same_origin:
+                    return JSONResponse(
+                        status_code=403,
+                        content={"detail": f"Cross-origin state-mutating request blocked from origin: {origin}"},
+                    )
+        return await call_next(request)
 
     # Expose session manager on app state for testing
     app.state.session = session

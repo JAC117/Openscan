@@ -7,7 +7,7 @@ STANDARD_FORD_MODULES: dict[int, tuple[str, str, str]] = {
     # HS-CAN (500 kbps)
     0x7E0: ("PCM", "Powertrain Control Module", "HS-CAN"),
     0x7E1: ("TCM", "Transmission Control Module", "HS-CAN"),
-    0x7E6: ("RdtCM", "Reductant Control Module", "HS-CAN"),
+    0x7E6: ("RDTCM", "Reductant Control Module", "HS-CAN"),
     0x726: ("BCM", "Body Control Module (BdyCM)", "HS-CAN"),
     0x6F0: ("BCMC", "Body Control Module C", "HS-CAN"),
     0x716: ("GWM", "Gateway Module A", "HS-CAN"),

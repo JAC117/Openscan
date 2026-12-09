@@ -4,8 +4,9 @@ vehicle:
   model: Everest (Next-Gen U704)
   years: [2022, 2023, 2024, 2025, 2026]
   platform: U704
-  sample_vin: MNARXXMAWRSR38573
-  description: "Next-Gen Ford Everest (U704 / FNV2, RHD/LHD) 29-module HS-CAN & HS2-CAN (500 kbps) As-Built profile calibrated from MNARXXMAWRSR38573 Master Backup (1,850 blocks) and cross-evaluated FORScan Plain-English module dumps."
+  sample_vin: MNARXXMAWR0000001
+  vin_prefixes: ["MNARXX", "MNA"]
+  description: "Next-Gen Ford Everest (U704 / FNV2, RHD/LHD) 29-module HS-CAN & HS2-CAN (500 kbps) As-Built profile calibrated from MNARXXMAWR0000001 Master Backup (1,850 blocks) and cross-evaluated FORScan Plain-English module dumps."
 
 modules:
   - acronym: BCM
@@ -74,18 +75,18 @@ modules:
       - block: "726-13-02"
         did: 0xDE0C
         data_length: 5
-        default_hex: "5253 5200 00"
-        description: VIN Characters 10-12 (RSR)
+        default_hex: "5230 3000 00"
+        description: VIN Characters 10-12 (R00)
       - block: "726-14-01"
         did: 0xDE0D
         data_length: 5
-        default_hex: "C102 3338 35"
-        description: VIN Characters 13-15 (385)
+        default_hex: "C102 3030 30"
+        description: VIN Characters 13-15 (000)
       - block: "726-14-02"
         did: 0xDE0D
         data_length: 5
-        default_hex: "3733 0000 00"
-        description: VIN Characters 16-17 (73)
+        default_hex: "3031 0000 00"
+        description: VIN Characters 16-17 (01)
       - block: "726-15-01"
         did: 0xDE0E
         data_length: 5
@@ -353,13 +354,13 @@ modules:
         byte_index: 3
         mask: 0x0F
         risk: low
-        description: Controls C-clamp DRL behavior while a front turn signal is active (evaluated from 79915 Dimmed -> 38573 Inhibited).
+        description: Controls C-clamp DRL behavior while a front turn signal is active (evaluated from Ref-B Dimmed -> Ref-A Inhibited).
         options:
           - label: Allowed (Full Brightness)
             value: 0x00
-          - label: Inhibited / Turn Off DRL (Factory 38573)
+          - label: Inhibited / Turn Off DRL (Factory Ref-A)
             value: 0x01
-          - label: Dimmed (Factory 79915)
+          - label: Dimmed (Factory Ref-B)
             value: 0x02
       - id: everest_fog_auto_cancel
         name: Front Fog Auto Cancel
@@ -435,11 +436,11 @@ modules:
         byte_index: 0
         mask: 0x0F
         risk: low
-        description: Automatic high-beam dimming via IPMA camera (evaluated from 79915 Enabled -> 38573 Disabled alongside AHB step sizes).
+        description: Automatic high-beam dimming via IPMA camera (evaluated from Ref-B Enabled -> Ref-A Disabled alongside AHB step sizes).
         options:
-          - label: Disabled (38573 Current)
+          - label: Disabled (Ref-A Current)
             value: 0x00
-          - label: Enabled (79915 Factory)
+          - label: Enabled (Ref-B Factory)
             value: 0x01
       - id: everest_ahb_fast_step
         name: AHB - Fast Increase Step Size
@@ -687,13 +688,13 @@ modules:
         byte_index: 4
         mask: 0x0F
         risk: low
-        description: Runtime before remote-started engine shuts down (evaluated from 79915 15 Min 0x03 -> 38573 10 Min 0x02).
+        description: Runtime before remote-started engine shuts down (evaluated from Ref-B 15 Min 0x03 -> Ref-A 10 Min 0x02).
         options:
           - label: 5 Minutes
             value: 0x01
-          - label: 10 Minutes (38573 Current)
+          - label: 10 Minutes (Ref-A Current)
             value: 0x02
-          - label: 15 Minutes (79915 Factory)
+          - label: 15 Minutes (Ref-B Factory)
             value: 0x03
       - id: everest_bms_auto_stop_start
         name: BMS / Auto Stop-Start System
@@ -871,11 +872,11 @@ modules:
         byte_index: 1
         mask: 0x0F
         risk: low
-        description: Default state for hands-free kick sensor liftgate trigger (evaluated from 79915 Enabled -> 38573 Disabled).
+        description: Default state for hands-free kick sensor liftgate trigger (evaluated from Ref-B Enabled -> Ref-A Disabled).
         options:
-          - label: Disabled (38573 Current)
+          - label: Disabled (Ref-A Current)
             value: 0x00
-          - label: Enabled (79915 Factory)
+          - label: Enabled (Ref-B Factory)
             value: 0x01
 
   - acronym: APIM
@@ -1077,9 +1078,9 @@ modules:
         byte_index: 3
         mask: 0x60
         risk: low
-        description: "Controls persistent front seatbelt reminder chime (0x00 on 38573 matching Driver & Passenger Belt Minder = Disabled in IPC dump)."
+        description: "Controls persistent front seatbelt reminder chime (0x00 on Ref-A matching Driver & Passenger Belt Minder = Disabled in IPC dump)."
         options:
-          - label: "Driver & Passenger Disabled (38573 Current)"
+          - label: "Driver & Passenger Disabled (Ref-A Current)"
             value: 0x00
           - label: Passenger Only Enabled
             value: 0x01
@@ -1122,9 +1123,9 @@ modules:
         risk: low
         description: Configures digital engine coolant and 10R80/10R60 transmission temperature display mode.
         options:
-          - label: Config 2 Digital Gauge (Factory 38573)
+          - label: Config 2 Digital Gauge (Factory Ref-A)
             value: 0x0D
-          - label: Standard Bar Gauge (79915)
+          - label: Standard Bar Gauge (Ref-B)
             value: 0x0E
           - label: Numeric Readouts Above Gauges
             value: 0x05
@@ -1664,12 +1665,12 @@ modules:
       - block: "760-01-03"
         did: 0xDE00
         data_length: 5
-        default_hex: "5352 3338 35"
+        default_hex: "3030 3030 30"
         description: ABS Configuration (Block 01)
       - block: "760-01-04"
         did: 0xDE00
         data_length: 2
-        default_hex: "3733"
+        default_hex: "3031"
         description: ABS Configuration (Block 01)
       - block: "760-04-01"
         did: 0xDE03
@@ -1924,12 +1925,12 @@ modules:
       - block: "764-01-03"
         did: 0xDE00
         data_length: 5
-        default_hex: "5352 3338 35"
+        default_hex: "3030 3030 30"
         description: CCM Radar Configuration (Block 01)
       - block: "764-01-04"
         did: 0xDE00
         data_length: 2
-        default_hex: "3733"
+        default_hex: "3031"
         description: CCM Radar Configuration (Block 01)
     parameters: []
 
@@ -1954,12 +1955,12 @@ modules:
       - block: "7C4-01-03"
         did: 0xDE00
         data_length: 5
-        default_hex: "5352 3338 35"
+        default_hex: "3030 3030 30"
         description: SODL BLIS Radar (Block 01)
       - block: "7C4-01-04"
         did: 0xDE00
         data_length: 2
-        default_hex: "3733"
+        default_hex: "3031"
         description: SODL BLIS Radar (Block 01)
     parameters: []
 
@@ -1984,12 +1985,12 @@ modules:
       - block: "7C6-01-03"
         did: 0xDE00
         data_length: 5
-        default_hex: "5352 3338 35"
+        default_hex: "3030 3030 30"
         description: SODR BLIS Radar (Block 01)
       - block: "7C6-01-04"
         did: 0xDE00
         data_length: 2
-        default_hex: "3733"
+        default_hex: "3031"
         description: SODR BLIS Radar (Block 01)
     parameters: []
 
@@ -2014,12 +2015,12 @@ modules:
       - block: "737-01-03"
         did: 0xDE00
         data_length: 5
-        default_hex: "5352 3338 35"
+        default_hex: "3030 3030 30"
         description: RCM Restraints Configuration (Block 01)
       - block: "737-01-04"
         did: 0xDE00
         data_length: 2
-        default_hex: "3733"
+        default_hex: "3031"
         description: RCM Restraints Configuration (Block 01)
       - block: "737-02-01"
         did: 0xDE01
@@ -2394,11 +2395,11 @@ modules:
       - block: "7A7-02-03"
         did: 0xDE01
         data_length: 5
-        default_hex: "5352 3338 35"
+        default_hex: "3030 3030 30"
         description: FCIM Bezels (Block 02)
       - block: "7A7-02-04"
         did: 0xDE01
         data_length: 2
-        default_hex: "3733"
+        default_hex: "3031"
         description: FCIM Bezels (Block 02)
     parameters: []

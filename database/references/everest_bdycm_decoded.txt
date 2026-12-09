@@ -1,5 +1,5 @@
 # BdyCM As-Built — decoded parameter strings with reference hex
-# Source: FORScan_20261208_181401.dmp (FORScan 2.3.71, Everest VIN ...79915 session)
+# Source: FORScan_20261208_181401.dmp (FORScan 2.3.71, Everest anonymized reference session)
 # Record layout in memory: [ptr u32][row u16][8c][comboLen u32][name][09][value][00 pad]
 #   comboLen = len(name) + 1 + len(value)  (validated for every line)
 # Note: FORScan binds these names to DB parameter IDs via managed-heap pointers only;
@@ -160,7 +160,7 @@
 0x01a7353e  07   52 65 6C 65 61 73 65        Tailgate Operation Type = Release
 0x01a7356e  04   46 6F 75 72                 Number of side doors = Four
 0x01a736ee  07   45 6E 61 62 6C 65 64        Auto Lock - Personal 4 = Enabled
-0x01a7383e  06   4D 41 57 52 50 4D           VIN 07-12 = MAWRPM
+0x01a7383e  06   4D 41 57 52 30 30           VIN 07-12 = MAWR00
 0x01a74486  0d   4C 6F 77 20 42 65 61 6D...  Left Front Low Beam Usage = Low Beam Only
 0x01a74546  09   41 76 61 69 6C 61 62 6C 65  Network configuration - TBM = Available
 0x01a74646  08   44 69 73 61 62 6C 65 64     Transit Courtesy M2 Bus Mode = Disabled
@@ -193,7 +193,7 @@
 0x034b83b6  0d   4D 6F 64 75 6C 65 20 52...  SODR = Module Reboot
 0x034bb326  04   4E 6F 6E 65                 OBD2_PCM = None
 0x035330de  08   44 69 73 61 62 6C 65 64     Keypad = Disabled
-0x03536b1e  05   37 39 39 31 35              VIN 13-17 = 79915
+0x03536b1e  05   30 30 30 30 32              VIN 13-17 = 00002
 0x0365ebb6  04   4E 6F 6E 65                 BdyCM = None
 0x036acc76  04   4E 6F 6E 65                 RHVAC = None
 0x036e0b46  0d   4D 6F 64 75 6C 65 20 52...  IPMA = Module Reboot

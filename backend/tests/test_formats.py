@@ -73,9 +73,9 @@ def test_forscan_g_prefix_real_world_abt() -> None:
         ";Block 96\r\n"
         "726M0G100C4\r\n"
     )
-    parsed = parse_asbuilt_auto(sample, filename="MNARXXMAWRPM_BdyCM_20260608_194322.abt")
+    parsed = parse_asbuilt_auto(sample, filename="MNARXXMAWR00_BdyCM_20260608_194322.abt")
     assert parsed.file_format == "abt"
-    assert parsed.vin == "MNARXXMAWRPM"
+    assert parsed.vin == "MNARXXMAWR00"
     assert [b.label for b in parsed.blocks] == [
         "726-01-01",
         "726-03-01",
@@ -102,7 +102,7 @@ def test_three_digit_blocks_and_lines_checksums() -> None:
         ";BCMC 0x6F0\r\n"
         "6F0G1G10000000000F8\r\n"
     )
-    parsed = parse_asbuilt_auto(sample, filename="MNARXXMAWRSR38573_AWD_20260604_160705.abt")
+    parsed = parse_asbuilt_auto(sample, filename="MNARXXMAWR0000001_AWD_20260604_160705.abt")
     assert [b.label for b in parsed.blocks] == [
         "703-162-01",
         "703-163-01",

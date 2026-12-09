@@ -43,19 +43,15 @@ export function AsBuiltHexEditor({
     }
   };
 
-  const handleDataBlur = (block: AsBuiltBlock, fallbackHex: string) => {
+  const handleDataBlur = (block: AsBuiltBlock) => {
     const draft = drafts[block.block];
     if (draft === undefined) return;
-    const expectedLen = block.data_length * 2;
-    const committed = draft.length === 0 ? fallbackHex : draft.padEnd(expectedLen, "0");
+    // Never silently zero-pad partial hex input on blur — discard incomplete edits safely.
     setDrafts((prev) => {
       const next = { ...prev };
       delete next[block.block];
       return next;
     });
-    if (committed !== fallbackHex) {
-      onUpdateBlock(block.block, committed);
-    }
   };
 
   const handleRevert = (blockLabel: string) => {
@@ -73,8 +69,8 @@ export function AsBuiltHexEditor({
       <div className="rounded-lg border border-sky-500/25 bg-sky-500/[0.06] px-4 py-2.5 text-xs text-sky-200">
         <strong>Ford As-Built Hex Format:</strong> Edit data bytes directly in uppercase hex.
         The trailing 1-byte Ford checksum (<code className="text-sky-300">CS</code>) is
-        recalculated automatically in real time using{" "}
-        <code className="text-sky-300">(hi(ID) + lo(ID) + block + line + Σdata) &amp; 0xFF</code>.
+        recalculated automatically in real time using FORScan’s 18-hex-char sum{" "}
+        <code className="text-sky-300">Σbytes(&quot;0&lt;ID&gt;&lt;BLK&gt;&lt;LINE&gt;&lt;DATA&gt;&quot;[:18]) &amp; 0xFF</code>.
       </div>
 
       <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-900/60">
@@ -97,10 +93,7 @@ export function AsBuiltHexEditor({
               const stagedHex = stagedBlocks[blk.block] ?? liveHex;
               const draftHex = drafts[blk.block];
               const displayHex = draftHex ?? stagedHex;
-              const previewHex =
-                draftHex !== undefined
-                  ? (draftHex.length === 0 ? stagedHex : draftHex.padEnd(expectedLen, "0"))
-                  : stagedHex;
+              const previewHex = stagedHex;
               const isIncomplete = draftHex !== undefined && draftHex.length < expectedLen;
               const isModified = previewHex !== liveHex;
               const liveCs = calculateFordChecksum(blk.block, liveHex);
@@ -130,7 +123,7 @@ export function AsBuiltHexEditor({
                         value={displayHex}
                         maxLength={expectedLen}
                         onChange={(e) => handleDataInput(blk, e.target.value)}
-                        onBlur={() => handleDataBlur(blk, stagedHex)}
+                        onBlur={() => handleDataBlur(blk)}
                         className={`h-8 w-36 rounded border px-2.5 font-mono text-xs tracking-wider focus:outline-none ${
                           isIncomplete
                             ? "border-sky-500/70 bg-slate-950 text-sky-200 focus:border-sky-400"
@@ -141,7 +134,7 @@ export function AsBuiltHexEditor({
                       />
                       {isIncomplete && (
                         <span className="font-mono text-[10px] text-sky-400">
-                          {displayHex.length}/{expectedLen} hex chars
+                          {displayHex.length}/{expectedLen} hex chars (reverts on blur)
                         </span>
                       )}
                       {isModified && (

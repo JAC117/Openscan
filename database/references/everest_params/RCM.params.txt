@@ -31,7 +31,7 @@
 0x01aa5e0b  Driver Side Curtain Airbag 1 = Present
 0x01aa5e4b  Third Row Driver Side Satellite Sensor = Present
 0x01aa5e8b  Passenger Side Curtain Airbag 3 = Not Present
-0x01aa5f8b  Vehicle Identification Number = MNARXXMAWRSR38573
+0x01aa5f8b  Vehicle Identification Number = MNARXXMAWR0000001
 0x01aa5fcb  Driver Seatbelt Retractor Pretensioner = Present
 0x01aa600b  First Row Driver Side Satellite Sensor = Present
 0x01aa608b  Third Row Driver Side Seatbelt Sensor = Present

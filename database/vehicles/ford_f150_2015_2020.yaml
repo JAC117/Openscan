@@ -5,6 +5,7 @@ vehicle:
   years: [2015, 2016, 2017, 2018, 2019, 2020]
   platform: P552
   sample_vin: 1FTEW1EG8JFA12345
+  vin_prefixes: ["1FT", "1FM5K"]
   description: 13th Generation Ford F-150 (P552) HS-CAN & MS-CAN As-Built community database.
 
 modules:

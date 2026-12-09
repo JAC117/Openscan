@@ -71,6 +71,7 @@ class VehicleProfile:
     sample_vin: str
     description: str
     modules: list[ModuleDefinition]
+    vin_prefixes: tuple[str, ...] = ()
 
     @property
     def display_name(self) -> str:
@@ -199,6 +200,7 @@ class VehicleDatabase:
             sample_vin=veh["sample_vin"],
             description=veh.get("description", ""),
             modules=modules,
+            vin_prefixes=tuple(p.strip().upper() for p in veh.get("vin_prefixes", []) if p.strip()),
         )
 
     def list_profiles(self) -> list[VehicleProfile]:
@@ -220,16 +222,16 @@ class VehicleDatabase:
             if profile.sample_vin.upper() == clean:
                 return profile
 
-        # 2. Ford WMI + VDS prefix heuristics
-        prefix_rules: list[tuple[tuple[str, ...], str]] = [
-            (("MNARXX", "MNA"), "ford_everest_2022_2026"),
-            (("1FT", "1FM5K"), "ford_f150_2015_2020"),
-            (("1FADP", "WF0"), "ford_focus_2012_2018"),
-            (("1FA6P", "1FATP"), "ford_mustang_2015_2023"),
-        ]
-        for prefixes, profile_id in prefix_rules:
-            if any(clean.startswith(p) for p in prefixes) and profile_id in self._profiles:
-                return self._profiles[profile_id]
+        # 2. YAML-declared VIN prefix rules (longest matching prefix wins)
+        best_prefix_profile: VehicleProfile | None = None
+        best_prefix_len = 0
+        for profile in self._profiles.values():
+            for prefix in profile.vin_prefixes:
+                if clean.startswith(prefix) and len(prefix) > best_prefix_len:
+                    best_prefix_len = len(prefix)
+                    best_prefix_profile = profile
+        if best_prefix_profile is not None:
+            return best_prefix_profile
 
         # 3. Longest shared VIN prefix fallback (>= 5 chars)
         best_profile: VehicleProfile | None = None

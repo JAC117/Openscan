@@ -146,7 +146,7 @@
 0x03d21dbb  Number of side doors = Four
 0x03d21deb  Tailgate Operation Type = Release
 0x03d21e1b  Auto Lock - Personal 4 = Enabled
-0x03d21f6b  VIN 07-12 = MAWRSR
+0x03d21f6b  VIN 07-12 = MAWR00
 0x03d2202b  Outage ABM = Disabled
 0x03d2217b  Key Charging = Disabled
 0x03d2223b  Liftgate Trunk = Liftgate
@@ -215,7 +215,7 @@
 0x03dedbdb  OBD2_PCM = None
 0x03deddfb  RHVAC = None
 0x03dede9b  BdyCM = None
-0x03ebd91b  VIN 13-17 = 38573
+0x03ebd91b  VIN 13-17 = 00001
 0x03ecdb83  Keypad = Disabled
 0x03f644db  IPMA = B1578:89-28
 0x041d6443  BdyCM = On Demand Self-Test

@@ -1,19 +1,14 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   Activity,
   AlertTriangle,
-  CheckCircle2,
-  Code2,
-  FileCode2,
   HardDriveDownload,
-  RotateCcw,
-  Save,
   Sliders,
   Sparkles,
   Wrench,
 } from "lucide-react";
 import { api } from "./api/client";
-import { AsBuiltHexEditor } from "./components/AsBuiltHexEditor";
+import { AsBuiltWorkspace, type EditorTab } from "./components/AsBuiltWorkspace";
 import { BackupCompareModal } from "./components/BackupCompareModal";
 import { BusMonitor } from "./components/BusMonitor";
 import { ConnectionBar } from "./components/ConnectionBar";
@@ -21,22 +16,20 @@ import { DtcPanel } from "./components/DtcPanel";
 import { LiveDataPanel } from "./components/LiveDataPanel";
 import { MasterBackupPanel } from "./components/MasterBackupPanel";
 import { ModuleSidebar } from "./components/ModuleSidebar";
-import { PlainEnglishEditor } from "./components/PlainEnglishEditor";
 import { ProgressModal } from "./components/ProgressModal";
 import { ServiceProceduresPanel } from "./components/ServiceProceduresPanel";
 import { WriteConfirmModal } from "./components/WriteConfirmModal";
+import { useAsBuiltStaging } from "./hooks/useAsBuiltStaging";
+import { useOpenscanWebSockets } from "./hooks/useOpenscanWebSockets";
 import type {
   AdapterOption,
   AsBuiltPreviewResponse,
-  BusFrameEvent,
   ConnectionStatus,
   DiscoveredModule,
   MasterBackup,
   ModuleAsBuilt,
-  OperationProgress,
 } from "./types/openscan";
 
-type EditorTab = "plain" | "hex";
 type WorkspaceMode = "asbuilt" | "backup" | "dtcs" | "livedata" | "procedures";
 
 export function App() {
@@ -51,14 +44,10 @@ export function App() {
   const [modules, setModules] = useState<DiscoveredModule[]>([]);
   const [selectedAcronym, setSelectedAcronym] = useState<string | null>(null);
   const [activeModule, setActiveModule] = useState<ModuleAsBuilt | null>(null);
-  const [liveByModule, setLiveByModule] = useState<Record<string, Record<string, string>>>({});
-  const [stagedByModule, setStagedByModule] = useState<Record<string, Record<string, string>>>({});
   const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>("asbuilt");
   const [activeTab, setActiveTab] = useState<EditorTab>("plain");
 
   const [busy, setBusy] = useState(false);
-  const [localProgress, setLocalProgress] = useState<OperationProgress | null>(null);
-  const [backendProgress, setBackendProgress] = useState<OperationProgress | null>(null);
   const [toast, setToast] = useState<{ kind: "info" | "success" | "error"; text: string } | null>(
     null
   );
@@ -73,6 +62,26 @@ export function App() {
   });
   const [latestMasterBackup, setLatestMasterBackup] = useState<MasterBackup | null>(null);
 
+  const { frames, wsConnected, clearFrames, activeProgress, startProgress, endProgress } =
+    useOpenscanWebSockets();
+
+  const {
+    liveBlocks,
+    stagedBlocks,
+    activeDiffCount,
+    dirtyModules,
+    recordModuleLive,
+    clearAllStaging,
+    updateBlock,
+    revertBlock,
+    revertAll,
+    applyImportedBlocks,
+  } = useAsBuiltStaging(activeModule);
+
+  const showToast = useCallback((kind: "info" | "success" | "error", text: string) => {
+    setToast({ kind, text });
+  }, []);
+
   const handleToggleAutoBackup = (enabled: boolean) => {
     setAutoBackupOnConnect(enabled);
     try {
@@ -82,37 +91,6 @@ export function App() {
     }
   };
 
-  // WebSocket live bus monitor state
-  const [frames, setFrames] = useState<BusFrameEvent[]>([]);
-  const [wsConnected, setWsConnected] = useState(false);
-
-  const showToast = useCallback((kind: "info" | "success" | "error", text: string) => {
-    setToast({ kind, text });
-  }, []);
-
-  const startProgress = useCallback(
-    (title: string, detail: string, operation = "working", module?: string, bus?: string) => {
-      setLocalProgress({
-        active: true,
-        operation,
-        title,
-        detail,
-        current: 0,
-        total: 0,
-        percent: null,
-        module: module ?? null,
-        bus: bus ?? null,
-        blocks_read: 0,
-      });
-    },
-    []
-  );
-
-  const endProgress = useCallback(() => {
-    setLocalProgress(null);
-    setBackendProgress((prev) => (prev?.active ? null : prev));
-  }, []);
-
   useEffect(() => {
     api
       .listAdapters()
@@ -120,94 +98,15 @@ export function App() {
         setAdapters(list);
         if (list.length > 0) setSelectedAdapterId(list[0].id);
       })
-      .catch((err) => showToast("error", err instanceof Error ? err.message : "Failed to load adapters"));
+      .catch((err) =>
+        showToast("error", err instanceof Error ? err.message : "Failed to load adapters")
+      );
 
     api
       .getConnection()
       .then(setConnection)
       .catch(() => {});
   }, [showToast]);
-
-  // Live WebSocket connection to /ws/bus-monitor
-  useEffect(() => {
-    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const wsUrl = `${protocol}//${window.location.host}/ws/bus-monitor`;
-    let socket: WebSocket | null = null;
-    let closed = false;
-
-    const connectWs = () => {
-      socket = new WebSocket(wsUrl);
-      socket.onopen = () => setWsConnected(true);
-      socket.onclose = () => {
-        setWsConnected(false);
-        if (!closed) {
-          setTimeout(connectWs, 2000);
-        }
-      };
-      socket.onmessage = (event) => {
-        try {
-          const frame = JSON.parse(event.data as string) as BusFrameEvent;
-          setFrames((prev) => [...prev.slice(-249), frame]);
-        } catch {
-          // ignore malformed event
-        }
-      };
-    };
-
-    connectWs();
-    return () => {
-      closed = true;
-      socket?.close();
-    };
-  }, []);
-
-  // Live WebSocket connection to /ws/progress for real-time module/backup/scan progress
-  useEffect(() => {
-    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const wsUrl = `${protocol}//${window.location.host}/ws/progress`;
-    let socket: WebSocket | null = null;
-    let closed = false;
-
-    const connectWs = () => {
-      socket = new WebSocket(wsUrl);
-      socket.onclose = () => {
-        if (!closed) {
-          setTimeout(connectWs, 2000);
-        }
-      };
-      socket.onmessage = (event) => {
-        try {
-          const prog = JSON.parse(event.data as string) as OperationProgress;
-          setBackendProgress(prog.active ? prog : null);
-        } catch {
-          // ignore malformed event
-        }
-      };
-    };
-
-    connectWs();
-    return () => {
-      closed = true;
-      socket?.close();
-    };
-  }, []);
-
-  // Fallback progress polling while an operation is active (in case WS is momentarily reconnecting)
-  useEffect(() => {
-    if (!localProgress) return;
-    const id = window.setInterval(() => {
-      api
-        .getProgress()
-        .then((prog) => {
-          if (prog.active) setBackendProgress(prog);
-        })
-        .catch(() => {});
-    }, 450);
-    return () => window.clearInterval(id);
-  }, [localProgress]);
-
-  const activeProgress: OperationProgress | null =
-    backendProgress?.active ? backendProgress : localProgress;
 
   const handleAutoDetectPort = async () => {
     try {
@@ -219,9 +118,7 @@ export function App() {
         "detect_port"
       );
       const res = await api.autoDetectPort();
-      if (res.adapters.length > 0) {
-        setAdapters(res.adapters);
-      }
+      if (res.adapters.length > 0) setAdapters(res.adapters);
       if (res.found && res.port) {
         const matchId = `elm327:${res.port}`;
         setSelectedAdapterId(
@@ -256,23 +153,11 @@ export function App() {
       );
       const data = await api.readModuleAsBuilt(acronym);
       setActiveModule(data);
-      const liveMap: Record<string, string> = {};
-      for (const blk of data.blocks) {
-        liveMap[blk.block] = blk.data_hex;
-      }
-      setLiveByModule((prev) => ({
-        ...prev,
-        [data.acronym]: liveMap,
-      }));
-      setStagedByModule((prev) => ({
-        ...prev,
-        [data.acronym]: prev[data.acronym] ?? liveMap,
-      }));
+      recordModuleLive(data);
       setModules((prev) =>
         prev.map((m) => (m.acronym === data.acronym ? { ...m, block_count: data.blocks.length } : m))
       );
-      const status = await api.getConnection();
-      setConnection(status);
+      setConnection(await api.getConnection());
     } catch (err) {
       showToast("error", err instanceof Error ? err.message : "Failed to read module As-Built");
     } finally {
@@ -288,7 +173,9 @@ export function App() {
       setBusy(true);
       setToast(null);
       startProgress(
-        chosen.id === "elm327:auto" ? "Auto-Detecting COM Port & Connecting" : "Connecting & Scanning Vehicle",
+        chosen.id === "elm327:auto"
+          ? "Auto-Detecting COM Port & Connecting"
+          : "Connecting & Scanning Vehicle",
         chosen.id === "elm327:auto"
           ? "Probing COM ports to find your ELM327 / STN adapter..."
           : `Connecting to ${chosen.label}...`,
@@ -306,10 +193,8 @@ export function App() {
       );
       const scan = await api.scanVehicle();
       setModules(scan.modules);
-      setLiveByModule({});
-      setStagedByModule({});
-      const status = await api.getConnection();
-      setConnection(status);
+      clearAllStaging();
+      setConnection(await api.getConnection());
       showToast(
         "success",
         `Connected to ${scan.vehicle_name} (VIN ${scan.vin}) — discovered ${scan.modules.length} modules across HS-CAN, HS2-CAN & MS-CAN.`
@@ -354,10 +239,8 @@ export function App() {
       );
       const scan = await api.scanVehicle();
       setModules(scan.modules);
-      setLiveByModule({});
-      setStagedByModule({});
-      const status = await api.getConnection();
-      setConnection(status);
+      clearAllStaging();
+      setConnection(await api.getConnection());
       const nextAcronym =
         selectedAcronym && scan.modules.some((m) => m.acronym === selectedAcronym)
           ? selectedAcronym
@@ -379,13 +262,11 @@ export function App() {
   const handleDisconnect = async () => {
     try {
       setBusy(true);
-      const status = await api.disconnect();
-      setConnection(status);
+      setConnection(await api.disconnect());
       setModules([]);
       setSelectedAcronym(null);
       setActiveModule(null);
-      setLiveByModule({});
-      setStagedByModule({});
+      clearAllStaging();
       showToast("info", "Disconnected from adapter.");
     } finally {
       setBusy(false);
@@ -394,8 +275,7 @@ export function App() {
 
   const handleToggleWriteMode = async (enabled: boolean) => {
     try {
-      const status = await api.setSafetyMode(enabled);
-      setConnection(status);
+      setConnection(await api.setSafetyMode(enabled));
       showToast(
         enabled ? "info" : "success",
         enabled
@@ -405,61 +285,6 @@ export function App() {
     } catch (err) {
       showToast("error", err instanceof Error ? err.message : "Could not change safety mode");
     }
-  };
-
-  const liveBlocks = useMemo(() => {
-    const map: Record<string, string> = {};
-    if (activeModule) {
-      for (const b of activeModule.blocks) map[b.block] = b.data_hex;
-    }
-    return map;
-  }, [activeModule]);
-
-  const stagedBlocks = useMemo(() => {
-    if (!activeModule) return {};
-    return stagedByModule[activeModule.acronym] ?? liveBlocks;
-  }, [activeModule, stagedByModule, liveBlocks]);
-
-  const activeDiffCount = useMemo(() => {
-    return Object.keys(liveBlocks).filter((k) => stagedBlocks[k] && stagedBlocks[k] !== liveBlocks[k])
-      .length;
-  }, [liveBlocks, stagedBlocks]);
-
-  const dirtyModules = useMemo(() => {
-    const set = new Set<string>();
-    for (const [acronym, staged] of Object.entries(stagedByModule)) {
-      const base =
-        activeModule?.acronym === acronym ? liveBlocks : liveByModule[acronym];
-      if (!base) continue;
-      if (Object.keys(base).some((k) => staged[k] !== undefined && staged[k] !== base[k])) {
-        set.add(acronym);
-      }
-    }
-    return set;
-  }, [stagedByModule, liveByModule, activeModule, liveBlocks]);
-
-  const handleUpdateBlock = (blockLabel: string, newDataHex: string) => {
-    if (!activeModule) return;
-    setStagedByModule((prev) => ({
-      ...prev,
-      [activeModule.acronym]: {
-        ...(prev[activeModule.acronym] ?? liveBlocks),
-        [blockLabel]: newDataHex,
-      },
-    }));
-  };
-
-  const handleRevertBlock = (blockLabel: string) => {
-    if (!activeModule) return;
-    handleUpdateBlock(blockLabel, liveBlocks[blockLabel]);
-  };
-
-  const handleRevertAll = () => {
-    if (!activeModule) return;
-    setStagedByModule((prev) => ({
-      ...prev,
-      [activeModule.acronym]: { ...liveBlocks },
-    }));
   };
 
   const handleOpenWritePreview = async () => {
@@ -485,12 +310,7 @@ export function App() {
       setBusy(true);
       const result = await api.writeAsBuilt(activeModule.acronym, stagedBlocks, resetModule);
       setActiveModule(result.updated_module);
-      const freshLive: Record<string, string> = {};
-      for (const blk of result.updated_module.blocks) {
-        freshLive[blk.block] = blk.data_hex;
-      }
-      setLiveByModule((prev) => ({ ...prev, [result.updated_module.acronym]: freshLive }));
-      setStagedByModule((prev) => ({ ...prev, [result.updated_module.acronym]: freshLive }));
+      recordModuleLive(result.updated_module, true);
       setPreviewModal(null);
       showToast(
         "success",
@@ -505,16 +325,11 @@ export function App() {
 
   const handleApplyImportedBlocks = (imported: Record<string, string>) => {
     if (!activeModule) return;
-    const merged: Record<string, string> = { ...stagedBlocks };
-    let applied = 0;
-    for (const blk of activeModule.blocks) {
-      if (imported[blk.block] && imported[blk.block].length === blk.data_length * 2) {
-        merged[blk.block] = imported[blk.block];
-        applied += 1;
-      }
-    }
-    setStagedByModule((prev) => ({ ...prev, [activeModule.acronym]: merged }));
-    showToast("info", `Staged ${applied} matching block(s) into ${activeModule.acronym}. Review and write when ready.`);
+    const applied = applyImportedBlocks(imported);
+    showToast(
+      "info",
+      `Staged ${applied} matching block(s) into ${activeModule.acronym}. Review and write when ready.`
+    );
   };
 
   return (
@@ -534,7 +349,6 @@ export function App() {
         onToggleWriteMode={(enabled) => void handleToggleWriteMode(enabled)}
       />
 
-      {/* Toast Notification Banner */}
       {toast && (
         <div
           className={`flex items-center justify-between px-4 py-2 text-xs border-b ${
@@ -555,7 +369,6 @@ export function App() {
         </div>
       )}
 
-      {/* Main Split Workspace */}
       <div className="flex flex-1 min-h-0 overflow-hidden">
         <ModuleSidebar
           modules={modules}
@@ -584,7 +397,6 @@ export function App() {
             </div>
           ) : (
             <>
-              {/* Top-Level Workspace Mode Navigation */}
               <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-800 bg-slate-900/70 px-5 py-2">
                 {(
                   [
@@ -611,126 +423,20 @@ export function App() {
               </div>
 
               {workspaceMode === "asbuilt" && activeModule && (
-                <>
-                  {/* Module Header & Toolbar */}
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-slate-900/40 px-5 py-3">
-                    <div>
-                      <div className="flex items-center gap-2.5">
-                        <h2 className="text-base font-bold text-slate-100 font-mono">
-                          {activeModule.acronym}
-                        </h2>
-                        <span className="text-sm text-slate-300">{activeModule.name}</span>
-                        <span
-                          className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
-                            activeModule.bus === "HS-CAN"
-                              ? "bg-sky-500/15 text-sky-300"
-                              : activeModule.bus === "HS2-CAN"
-                                ? "bg-emerald-500/15 text-emerald-300"
-                                : "bg-violet-500/15 text-violet-300"
-                          }`}
-                        >
-                          {activeModule.bus} • {activeModule.tx_id}
-                        </span>
-                      </div>
-                      <div className="mt-0.5 flex items-center gap-4 text-[11px] font-mono text-slate-500">
-                        <span>Part: {activeModule.part_number}</span>
-                        <span>Strategy: {activeModule.strategy}</span>
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2">
-                      {/* View Switcher */}
-                      <div className="inline-flex rounded-lg border border-slate-800 bg-slate-950 p-0.5">
-                        <button
-                          onClick={() => setActiveTab("plain")}
-                          className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
-                            activeTab === "plain"
-                              ? "bg-sky-500/20 text-sky-300"
-                              : "text-slate-400 hover:text-slate-200"
-                          }`}
-                        >
-                          <Sliders className="h-3.5 w-3.5" />
-                          Plain-English (
-                          {activeModule.parameters.length +
-                            (activeModule.reference_parameters?.length ?? 0)}
-                          )
-                        </button>
-                        <button
-                          onClick={() => setActiveTab("hex")}
-                          className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
-                            activeTab === "hex"
-                              ? "bg-sky-500/20 text-sky-300"
-                              : "text-slate-400 hover:text-slate-200"
-                          }`}
-                        >
-                          <Code2 className="h-3.5 w-3.5" />
-                          As-Built Hex ({activeModule.blocks.length})
-                        </button>
-                      </div>
-
-                      <button
-                        onClick={() => setShowBackupModal(true)}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700 cursor-pointer"
-                      >
-                        <FileCode2 className="h-3.5 w-3.5 text-sky-400" />
-                        Backup / Compare
-                      </button>
-
-                      {activeDiffCount > 0 && (
-                        <button
-                          onClick={handleRevertAll}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-700 cursor-pointer"
-                        >
-                          <RotateCcw className="h-3.5 w-3.5" />
-                          Revert ({activeDiffCount})
-                        </button>
-                      )}
-
-                      <button
-                        onClick={() => void handleOpenWritePreview()}
-                        disabled={activeDiffCount === 0 || busy}
-                        className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
-                          activeDiffCount > 0
-                            ? "bg-amber-600 text-white hover:bg-amber-500"
-                            : "bg-slate-800 text-slate-500 cursor-not-allowed"
-                        }`}
-                      >
-                        {activeDiffCount > 0 ? (
-                          <>
-                            <Save className="h-3.5 w-3.5" />
-                            Write {activeDiffCount} Block{activeDiffCount === 1 ? "" : "s"}
-                          </>
-                        ) : (
-                          <>
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                            Synced
-                          </>
-                        )}
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Active Editor Content */}
-                  <div className="flex-1 overflow-y-auto p-5">
-                    {activeTab === "plain" ? (
-                      <PlainEnglishEditor
-                        parameters={activeModule.parameters}
-                        referenceParameters={activeModule.reference_parameters}
-                        liveBlocks={liveBlocks}
-                        stagedBlocks={stagedBlocks}
-                        onUpdateBlock={handleUpdateBlock}
-                      />
-                    ) : (
-                      <AsBuiltHexEditor
-                        blocks={activeModule.blocks}
-                        liveBlocks={liveBlocks}
-                        stagedBlocks={stagedBlocks}
-                        onUpdateBlock={handleUpdateBlock}
-                        onRevertBlock={handleRevertBlock}
-                      />
-                    )}
-                  </div>
-                </>
+                <AsBuiltWorkspace
+                  activeModule={activeModule}
+                  activeTab={activeTab}
+                  onTabChange={setActiveTab}
+                  liveBlocks={liveBlocks}
+                  stagedBlocks={stagedBlocks}
+                  activeDiffCount={activeDiffCount}
+                  busy={busy}
+                  onOpenBackupModal={() => setShowBackupModal(true)}
+                  onRevertAll={revertAll}
+                  onOpenWritePreview={() => void handleOpenWritePreview()}
+                  onUpdateBlock={updateBlock}
+                  onRevertBlock={revertBlock}
+                />
               )}
 
               {workspaceMode === "backup" && (
@@ -781,15 +487,7 @@ export function App() {
         </main>
       </div>
 
-      {/* Bottom Live CAN/UDS Bus Monitor */}
-      <BusMonitor
-        frames={frames}
-        wsConnected={wsConnected}
-        onClear={() => {
-          setFrames([]);
-          void api.clearBusMonitor();
-        }}
-      />
+      <BusMonitor frames={frames} wsConnected={wsConnected} onClear={clearFrames} />
 
       {previewModal && (
         <WriteConfirmModal

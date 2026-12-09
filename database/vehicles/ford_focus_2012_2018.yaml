@@ -5,6 +5,7 @@ vehicle:
   years: [2012, 2013, 2014, 2015, 2016, 2017, 2018]
   platform: C346
   sample_vin: 1FADP3F23JL234567
+  vin_prefixes: ["1FADP", "WF0"]
   description: 3rd Generation Ford Focus (C346) starter As-Built configuration database.
 
 modules:
