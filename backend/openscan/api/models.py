@@ -14,6 +14,29 @@ class AdapterOption(BaseModel):
     channel: str | None = None
 
 
+class AutoDetectPortResponse(BaseModel):
+    found: bool
+    port: str | None = None
+    baudrate: int | None = None
+    firmware: str | None = None
+    is_stn: bool = False
+    description: str = ""
+    adapters: list[AdapterOption] = []
+
+
+class OperationProgressOut(BaseModel):
+    active: bool = False
+    operation: str = "idle"
+    title: str = ""
+    detail: str = ""
+    current: int = 0
+    total: int = 0
+    percent: int | None = None
+    module: str | None = None
+    bus: str | None = None
+    blocks_read: int = 0
+
+
 class VehicleProfileSummary(BaseModel):
     id: str
     display_name: str

@@ -22,6 +22,7 @@ import { LiveDataPanel } from "./components/LiveDataPanel";
 import { MasterBackupPanel } from "./components/MasterBackupPanel";
 import { ModuleSidebar } from "./components/ModuleSidebar";
 import { PlainEnglishEditor } from "./components/PlainEnglishEditor";
+import { ProgressModal } from "./components/ProgressModal";
 import { ServiceProceduresPanel } from "./components/ServiceProceduresPanel";
 import { WriteConfirmModal } from "./components/WriteConfirmModal";
 import type {
@@ -32,6 +33,7 @@ import type {
   DiscoveredModule,
   MasterBackup,
   ModuleAsBuilt,
+  OperationProgress,
 } from "./types/openscan";
 
 type EditorTab = "plain" | "hex";
@@ -55,6 +57,8 @@ export function App() {
   const [activeTab, setActiveTab] = useState<EditorTab>("plain");
 
   const [busy, setBusy] = useState(false);
+  const [localProgress, setLocalProgress] = useState<OperationProgress | null>(null);
+  const [backendProgress, setBackendProgress] = useState<OperationProgress | null>(null);
   const [toast, setToast] = useState<{ kind: "info" | "success" | "error"; text: string } | null>(
     null
   );
@@ -84,6 +88,29 @@ export function App() {
 
   const showToast = useCallback((kind: "info" | "success" | "error", text: string) => {
     setToast({ kind, text });
+  }, []);
+
+  const startProgress = useCallback(
+    (title: string, detail: string, operation = "working", module?: string, bus?: string) => {
+      setLocalProgress({
+        active: true,
+        operation,
+        title,
+        detail,
+        current: 0,
+        total: 0,
+        percent: null,
+        module: module ?? null,
+        bus: bus ?? null,
+        blocks_read: 0,
+      });
+    },
+    []
+  );
+
+  const endProgress = useCallback(() => {
+    setLocalProgress(null);
+    setBackendProgress((prev) => (prev?.active ? null : prev));
   }, []);
 
   useEffect(() => {
@@ -134,10 +161,99 @@ export function App() {
     };
   }, []);
 
+  // Live WebSocket connection to /ws/progress for real-time module/backup/scan progress
+  useEffect(() => {
+    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const wsUrl = `${protocol}//${window.location.host}/ws/progress`;
+    let socket: WebSocket | null = null;
+    let closed = false;
+
+    const connectWs = () => {
+      socket = new WebSocket(wsUrl);
+      socket.onclose = () => {
+        if (!closed) {
+          setTimeout(connectWs, 2000);
+        }
+      };
+      socket.onmessage = (event) => {
+        try {
+          const prog = JSON.parse(event.data as string) as OperationProgress;
+          setBackendProgress(prog.active ? prog : null);
+        } catch {
+          // ignore malformed event
+        }
+      };
+    };
+
+    connectWs();
+    return () => {
+      closed = true;
+      socket?.close();
+    };
+  }, []);
+
+  // Fallback progress polling while an operation is active (in case WS is momentarily reconnecting)
+  useEffect(() => {
+    if (!localProgress) return;
+    const id = window.setInterval(() => {
+      api
+        .getProgress()
+        .then((prog) => {
+          if (prog.active) setBackendProgress(prog);
+        })
+        .catch(() => {});
+    }, 450);
+    return () => window.clearInterval(id);
+  }, [localProgress]);
+
+  const activeProgress: OperationProgress | null =
+    backendProgress?.active ? backendProgress : localProgress;
+
+  const handleAutoDetectPort = async () => {
+    try {
+      setBusy(true);
+      setToast(null);
+      startProgress(
+        "Auto-Detecting COM Port",
+        "Probing available COM / USB serial ports for an ELM327 / STN adapter...",
+        "detect_port"
+      );
+      const res = await api.autoDetectPort();
+      if (res.adapters.length > 0) {
+        setAdapters(res.adapters);
+      }
+      if (res.found && res.port) {
+        const matchId = `elm327:${res.port}`;
+        setSelectedAdapterId(
+          res.adapters.some((a) => a.id === matchId) ? matchId : res.adapters[0]?.id ?? ""
+        );
+        showToast(
+          "success",
+          `Detected ${res.firmware ?? "ELM327 / STN"} on ${res.port} (${res.baudrate ?? 115200} bps). Click Connect & Scan to start.`
+        );
+      } else {
+        showToast("error", res.description || "No ELM327 / STN adapter detected on any COM port.");
+      }
+    } catch (err) {
+      showToast("error", err instanceof Error ? err.message : "Auto-detect failed");
+    } finally {
+      setBusy(false);
+      endProgress();
+    }
+  };
+
   const loadModule = async (acronym: string) => {
+    const modMeta = modules.find((m) => m.acronym === acronym);
     try {
       setBusy(true);
       setSelectedAcronym(acronym);
+      startProgress(
+        `Opening ${acronym}${modMeta ? ` (${modMeta.name})` : ""}`,
+        `Reading live As-Built blocks from ${acronym}${modMeta ? ` on ${modMeta.bus}` : ""}...`,
+        "read_module",
+        acronym,
+        modMeta?.bus
+      );
       const data = await api.readModuleAsBuilt(acronym);
       setActiveModule(data);
       const liveMap: Record<string, string> = {};
@@ -161,6 +277,7 @@ export function App() {
       showToast("error", err instanceof Error ? err.message : "Failed to read module As-Built");
     } finally {
       setBusy(false);
+      endProgress();
     }
   };
 
@@ -170,11 +287,23 @@ export function App() {
     try {
       setBusy(true);
       setToast(null);
+      startProgress(
+        chosen.id === "elm327:auto" ? "Auto-Detecting COM Port & Connecting" : "Connecting & Scanning Vehicle",
+        chosen.id === "elm327:auto"
+          ? "Probing COM ports to find your ELM327 / STN adapter..."
+          : `Connecting to ${chosen.label}...`,
+        "connect"
+      );
       await api.connect({
         adapter_type: chosen.adapter_type,
         port: chosen.id === "elm327:tcp" ? tcpUrl : chosen.port,
         channel: chosen.channel,
       });
+      startProgress(
+        "Scanning Vehicle Modules",
+        "Reading VIN and scanning HS-CAN, HS2-CAN & MS-CAN modules...",
+        "scan"
+      );
       const scan = await api.scanVehicle();
       setModules(scan.modules);
       setLiveByModule({});
@@ -189,6 +318,11 @@ export function App() {
         await loadModule(scan.modules[0].acronym);
       }
       if (autoBackupOnConnect) {
+        startProgress(
+          "Running Full-Vehicle Master Backup",
+          `Backing up all ${scan.modules.length} discovered modules...`,
+          "master_backup"
+        );
         const master = await api.runMasterBackup();
         setLatestMasterBackup(master);
         setModules((prev) =>
@@ -206,12 +340,18 @@ export function App() {
       showToast("error", err instanceof Error ? err.message : "Connection failed");
     } finally {
       setBusy(false);
+      endProgress();
     }
   };
 
   const handleRescan = async () => {
     try {
       setBusy(true);
+      startProgress(
+        "Rescanning Vehicle Modules",
+        "Scanning HS-CAN, HS2-CAN & MS-CAN modules...",
+        "scan"
+      );
       const scan = await api.scanVehicle();
       setModules(scan.modules);
       setLiveByModule({});
@@ -232,6 +372,7 @@ export function App() {
       showToast("error", err instanceof Error ? err.message : "Rescan failed");
     } finally {
       setBusy(false);
+      endProgress();
     }
   };
 
@@ -386,6 +527,7 @@ export function App() {
         onTcpUrlChange={setTcpUrl}
         connection={connection}
         busy={busy}
+        onAutoDetectPort={() => void handleAutoDetectPort()}
         onConnectAndScan={() => void handleConnectAndScan()}
         onDisconnect={() => void handleDisconnect()}
         onRescan={() => void handleRescan()}
@@ -608,6 +750,8 @@ export function App() {
                       );
                     }}
                     onNotify={showToast}
+                    onProgressStart={startProgress}
+                    onProgressEnd={endProgress}
                   />
                 </div>
               )}
@@ -662,8 +806,12 @@ export function App() {
           moduleAcronym={activeModule.acronym}
           onApplyBlocks={handleApplyImportedBlocks}
           onClose={() => setShowBackupModal(false)}
+          onProgressStart={startProgress}
+          onProgressEnd={endProgress}
         />
       )}
+
+      {activeProgress && <ProgressModal progress={activeProgress} />}
     </div>
   );
 }

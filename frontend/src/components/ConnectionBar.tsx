@@ -3,6 +3,7 @@ import {
   Lock,
   Plug,
   PlugZap,
+  Radar,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
@@ -18,6 +19,7 @@ interface ConnectionBarProps {
   onTcpUrlChange: (url: string) => void;
   connection: ConnectionStatus;
   busy: boolean;
+  onAutoDetectPort: () => void;
   onConnectAndScan: () => void;
   onDisconnect: () => void;
   onRescan: () => void;
@@ -32,6 +34,7 @@ export function ConnectionBar({
   onTcpUrlChange,
   connection,
   busy,
+  onAutoDetectPort,
   onConnectAndScan,
   onDisconnect,
   onRescan,
@@ -69,7 +72,7 @@ export function ConnectionBar({
             value={selectedAdapterId}
             disabled={connection.connected || busy}
             onChange={(e) => onSelectAdapter(e.target.value)}
-            className="h-9 rounded-md border border-slate-700 bg-slate-950 px-2.5 text-xs text-slate-100 focus:border-sky-500 focus:outline-none disabled:opacity-60 max-w-[250px]"
+            className="h-9 rounded-md border border-slate-700 bg-slate-950 px-2.5 text-xs text-slate-100 focus:border-sky-500 focus:outline-none disabled:opacity-60 max-w-[280px]"
           >
             {adapters.map((a) => (
               <option key={a.id} value={a.id}>
@@ -77,6 +80,18 @@ export function ConnectionBar({
               </option>
             ))}
           </select>
+
+          {!connection.connected && (
+            <button
+              onClick={onAutoDetectPort}
+              disabled={busy}
+              title="Scan all system COM / USB ports to automatically find your ELM327 / STN adapter"
+              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-700 bg-slate-800 px-2.5 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-50 transition cursor-pointer"
+            >
+              <Radar className="h-3.5 w-3.5 text-sky-400" />
+              Auto-Detect COM
+            </button>
+          )}
 
           {isTcpSelected && !connection.connected && (
             <input
@@ -97,7 +112,7 @@ export function ConnectionBar({
               className="inline-flex h-9 items-center gap-1.5 rounded-md bg-sky-600 px-3.5 text-xs font-medium text-white hover:bg-sky-500 disabled:opacity-50 transition cursor-pointer"
             >
               <PlugZap className="h-3.5 w-3.5" />
-              {busy ? "Connecting..." : "Connect & Scan"}
+              {busy ? "Working..." : "Connect & Scan"}
             </button>
           ) : (
             <>

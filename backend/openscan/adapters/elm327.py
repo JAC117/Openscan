@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 import time
-from typing import Any
+from typing import Any, Callable
 
 import serial
 from serial.tools import list_ports
@@ -14,9 +14,27 @@ from .base import TransportAdapter
 
 HEX_LINE_RE = re.compile(r"^[0-9A-Fa-f\s]+$")
 
+_OBD_KEYWORDS = ("OBDLINK", "STN", "VLINKER", "ELM", "FTDI", "FT232", "CP210", "CH340", "PL2303", "USB SERIAL")
+_OBD_VIDS = ("VID:PID=0403", "VID:PID=10C4", "VID:PID=1A86", "VID:PID=067B", "0403:", "10C4:", "1A86:")
+
+
+def _serial_port_priority(device: str, description: str, hwid: str) -> tuple[int, str]:
+    """Rank serial ports so USB OBD-II adapters (OBDLink EX, vLinker FS, FTDI, CP210x, CH340) come first."""
+    haystack = f"{description} {hwid}".upper()
+    dev_upper = device.upper()
+    if any(tok in haystack for tok in ("OBDLINK", "STN", "VLINKER", "ELM327")):
+        return (0, dev_upper)
+    if any(tok in haystack for tok in _OBD_VIDS) or any(tok in haystack for tok in _OBD_KEYWORDS):
+        return (1, dev_upper)
+    if "USB" in haystack or "ACM" in dev_upper or "USB" in dev_upper:
+        return (2, dev_upper)
+    if "BLUETOOTH" in haystack or "BTHENUM" in haystack:
+        return (3, dev_upper)
+    return (4, dev_upper)
+
 
 def list_serial_ports() -> list[dict[str, str]]:
-    """Enumerate available USB/Bluetooth serial ports for ELM327/STN adapters."""
+    """Enumerate available USB/Bluetooth serial ports for ELM327/STN adapters, prioritized by OBD likelihood."""
     ports: list[dict[str, str]] = []
     for port in list_ports.comports():
         ports.append(
@@ -26,7 +44,101 @@ def list_serial_ports() -> list[dict[str, str]]:
                 "hwid": port.hwid or "",
             }
         )
+    ports.sort(key=lambda p: _serial_port_priority(p["device"], p["description"], p["hwid"]))
     return ports
+
+
+def detect_elm327_port(
+    *,
+    baudrates: tuple[int, ...] = (115200, 38400, 500000, 9600, 230400, 57600),
+    probe_timeout: float = 0.45,
+    progress_cb: Callable[[str, int, int], None] | None = None,
+) -> dict[str, Any]:
+    """Probe all available system COM/tty ports and return the first responding ELM327/STN adapter."""
+    ports = list_serial_ports()
+    total = len(ports)
+    if total == 0:
+        return {
+            "found": False,
+            "port": None,
+            "baudrate": None,
+            "firmware": None,
+            "is_stn": False,
+            "description": "No serial COM ports detected on this computer.",
+        }
+
+    for idx, port_info in enumerate(ports, start=1):
+        device = port_info["device"]
+        desc = port_info["description"]
+        if progress_cb is not None:
+            progress_cb(f"Probing {device} ({desc})...", idx, total)
+
+        for baud in baudrates:
+            ser: Any = None
+            try:
+                ser = serial.Serial(
+                    port=device,
+                    baudrate=baud,
+                    timeout=probe_timeout,
+                    write_timeout=0.5,
+                )
+                ser.reset_input_buffer()
+                ser.reset_output_buffer()
+                ser.write(b"\r")
+                ser.flush()
+                time.sleep(0.06)
+                ser.read_until(b">")
+
+                ser.reset_input_buffer()
+                ser.write(b"ATI\r")
+                ser.flush()
+                raw = ser.read_until(b">").decode("ascii", errors="ignore")
+                upper = raw.upper()
+                if any(tok in upper for tok in ("ELM", "STN", "OBDLINK", "VLINKER")):
+                    firmware = raw.replace("\r", "\n").replace(">", "").strip().splitlines()
+                    fw_str = next((line.strip() for line in firmware if line.strip() and line.strip().upper() != "ATI"), "ELM327")
+                    # Check if STN11xx / STN2120 (OBDLink EX / vLinker FS)
+                    ser.reset_input_buffer()
+                    ser.write(b"STI\r")
+                    ser.flush()
+                    sti_raw = ser.read_until(b">").decode("ascii", errors="ignore")
+                    is_stn = "STN" in sti_raw.upper()
+                    if is_stn:
+                        sti_lines = [l.strip() for l in sti_raw.replace("\r", "\n").replace(">", "").splitlines() if l.strip() and l.strip().upper() != "STI"]
+                        if sti_lines:
+                            fw_str = f"{fw_str} ({sti_lines[0]})"
+                    ser.close()
+                    return {
+                        "found": True,
+                        "port": device,
+                        "baudrate": baud,
+                        "firmware": fw_str,
+                        "is_stn": is_stn,
+                        "description": desc,
+                    }
+                ser.close()
+            except Exception as exc:
+                if ser is not None:
+                    try:
+                        ser.close()
+                    except Exception:
+                        pass
+                # If port cannot be opened (e.g. busy/permission denied), skip remaining baudrates on this port
+                if isinstance(exc, (serial.SerialException, OSError)):
+                    break
+
+    return {
+        "found": False,
+        "port": None,
+        "baudrate": None,
+        "firmware": None,
+        "is_stn": False,
+        "description": (
+            f"Scanned {total} COM port(s) ({', '.join(p['device'] for p in ports)}) "
+            "but no ELM327 / STN adapter responded. Make sure the adapter is plugged in "
+            "and no other OBD app (like FORScan) is open."
+        ),
+    }
 
 
 class Elm327StnAdapter(TransportAdapter):

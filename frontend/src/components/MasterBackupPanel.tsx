@@ -19,6 +19,8 @@ interface MasterBackupPanelProps {
   latestRun: MasterBackup | null;
   onLatestRunChange: (backup: MasterBackup) => void;
   onNotify: (kind: "info" | "success" | "error", text: string) => void;
+  onProgressStart?: (title: string, detail: string, operation?: string) => void;
+  onProgressEnd?: () => void;
 }
 
 export function MasterBackupPanel({
@@ -28,6 +30,8 @@ export function MasterBackupPanel({
   latestRun,
   onLatestRunChange,
   onNotify,
+  onProgressStart,
+  onProgressEnd,
 }: MasterBackupPanelProps) {
   const [history, setHistory] = useState<MasterBackup[]>([]);
   const [running, setRunning] = useState(false);
@@ -48,6 +52,11 @@ export function MasterBackupPanel({
   const handleRunMasterBackup = async () => {
     try {
       setRunning(true);
+      onProgressStart?.(
+        "Running Full-Vehicle Master Backup",
+        `Reading all ${modules.length} discovered module(s) across HS-CAN, HS2-CAN & MS-CAN...`,
+        "master_backup"
+      );
       const result = await api.runMasterBackup();
       onLatestRunChange(result);
       await loadHistory();
@@ -59,6 +68,7 @@ export function MasterBackupPanel({
       onNotify("error", err instanceof Error ? err.message : "Master Backup failed");
     } finally {
       setRunning(false);
+      onProgressEnd?.();
     }
   };
 

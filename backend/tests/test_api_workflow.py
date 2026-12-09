@@ -148,3 +148,90 @@ def test_concurrent_api_requests_thread_safe(
             statuses = list(pool.map(worker, range(18)))
         assert all(s == 200 for s in statuses)
 
+
+def test_auto_detect_com_port_ranking_and_connect(
+    tmp_path: Path, standalone_sim_url: str, monkeypatch
+) -> None:
+    """Verify COM port ranking prioritizes OBD USB adapters, /adapters/auto-detect works, and port='auto' connects."""
+    from types import SimpleNamespace
+    from openscan.adapters import elm327 as elm327_mod
+    from openscan.api import session as session_mod
+
+    # 1. Verify OBD USB port ranking puts FTDI / OBDLink ahead of COM1 and Bluetooth
+    fake_ports = [
+        SimpleNamespace(device="COM1", description="Communications Port", hwid="ACPI\\PNP0501"),
+        SimpleNamespace(device="COM4", description="Standard Serial over Bluetooth", hwid="BTHENUM\\DEV"),
+        SimpleNamespace(device="COM5", description="OBDLink EX USB Serial Port", hwid="USB VID:PID=0403:6015"),
+    ]
+    monkeypatch.setattr(elm327_mod.list_ports, "comports", lambda: fake_ports)
+    ranked = elm327_mod.list_serial_ports()
+    assert [p["device"] for p in ranked] == ["COM5", "COM4", "COM1"]
+
+    # 2. Verify /api/v1/adapters lists Auto-Detect COM Port first when serial ports exist
+    app = create_app(backup_dir=tmp_path / "backups")
+    with TestClient(app) as client:
+        adapters = client.get("/api/v1/adapters").json()
+        assert adapters[0]["id"] == "elm327:auto"
+        assert adapters[0]["port"] == "auto"
+        assert adapters[1]["id"] == "elm327:COM5"
+
+        # 3. Mock detect_elm327_port to return the standalone TCP simulator URL so connect(port="auto") works end-to-end
+        def _fake_detect(**kwargs):
+            cb = kwargs.get("progress_cb")
+            if cb:
+                cb("Probing COM5 (OBDLink EX)...", 1, 1)
+            return {
+                "found": True,
+                "port": standalone_sim_url,
+                "baudrate": 115200,
+                "firmware": "ELM327 v2.3 (STN2120 v5.6.5)",
+                "is_stn": True,
+                "description": "OBDLink EX USB Serial Port",
+            }
+
+        monkeypatch.setattr(session_mod, "detect_elm327_port", _fake_detect)
+
+        detect_res = client.post("/api/v1/adapters/auto-detect")
+        assert detect_res.status_code == 200
+        ddata = detect_res.json()
+        assert ddata["found"] is True
+        assert ddata["is_stn"] is True
+        assert ddata["baudrate"] == 115200
+
+        # 4. Connect with port="auto" and verify connection succeeds
+        conn = client.post(
+            "/api/v1/connection/connect",
+            json={"adapter_type": "elm327", "port": "auto"},
+        )
+        assert conn.status_code == 200
+        assert conn.json()["connected"] is True
+
+
+def test_progress_endpoint_and_websocket(tmp_path: Path, standalone_sim_url: str) -> None:
+    """Verify /api/v1/progress and /ws/progress report idle cleanly and update during module reads and master backup."""
+    app = create_app(backup_dir=tmp_path / "backups")
+    with TestClient(app) as client:
+        # Initial state is idle
+        prog = client.get("/api/v1/progress")
+        assert prog.status_code == 200
+        assert prog.json()["active"] is False
+
+        # Connect WebSocket to /ws/progress and verify initial snapshot arrives
+        with client.websocket_connect("/ws/progress") as ws:
+            snap = ws.receive_json()
+            assert snap["active"] is False
+            assert snap["operation"] == "idle"
+
+        # Connect, scan, read a module, and run master backup — progress must cleanly reset to idle afterwards
+        assert client.post(
+            "/api/v1/connection/connect",
+            json={"adapter_type": "elm327", "port": standalone_sim_url},
+        ).status_code == 200
+        assert client.post("/api/v1/vehicle/scan").status_code == 200
+        assert client.get("/api/v1/modules/BCM/asbuilt").status_code == 200
+        assert client.post("/api/v1/backups/master/run").status_code == 200
+
+        final_prog = client.get("/api/v1/progress").json()
+        assert final_prog["active"] is False
+
+

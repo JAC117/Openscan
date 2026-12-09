@@ -2,6 +2,7 @@ import type {
   AdapterOption,
   AsBuiltPreviewResponse,
   AsBuiltWriteResponse,
+  AutoDetectPortResponse,
   BackupMetadata,
   ConnectionStatus,
   DtcClearResponse,
@@ -9,6 +10,7 @@ import type {
   LiveDataSampleResponse,
   MasterBackup,
   ModuleAsBuilt,
+  OperationProgress,
   ParseFileResponse,
   PidDefinition,
   ScanResponse,
@@ -37,6 +39,9 @@ async function apiFetch<T>(url: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   listAdapters: () => apiFetch<AdapterOption[]>("/api/v1/adapters"),
+  autoDetectPort: () =>
+    apiFetch<AutoDetectPortResponse>("/api/v1/adapters/auto-detect", { method: "POST" }),
+  getProgress: () => apiFetch<OperationProgress>("/api/v1/progress"),
   listProfiles: () => apiFetch<VehicleProfileSummary[]>("/api/v1/profiles"),
   getConnection: () => apiFetch<ConnectionStatus>("/api/v1/connection"),
   connect: (payload: {

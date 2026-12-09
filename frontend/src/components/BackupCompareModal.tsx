@@ -7,12 +7,16 @@ interface BackupCompareModalProps {
   moduleAcronym: string;
   onApplyBlocks: (blocks: Record<string, string>) => void;
   onClose: () => void;
+  onProgressStart?: (title: string, detail: string, operation?: string) => void;
+  onProgressEnd?: () => void;
 }
 
 export function BackupCompareModal({
   moduleAcronym,
   onApplyBlocks,
   onClose,
+  onProgressStart,
+  onProgressEnd,
 }: BackupCompareModalProps) {
   const [backups, setBackups] = useState<BackupMetadata[]>([]);
   const [parsed, setParsed] = useState<ParseFileResponse | null>(null);
@@ -29,6 +33,11 @@ export function BackupCompareModal({
   const handleExportAbt = async () => {
     try {
       setBusy(true);
+      onProgressStart?.(
+        `Exporting ${moduleAcronym} Backup (.abt)`,
+        `Reading live As-Built blocks from ${moduleAcronym}...`,
+        "backup_export"
+      );
       const { filename, content } = await api.exportModuleAbt(moduleAcronym);
       const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
       const url = URL.createObjectURL(blob);
@@ -41,6 +50,7 @@ export function BackupCompareModal({
       setError(err instanceof Error ? err.message : "Export failed");
     } finally {
       setBusy(false);
+      onProgressEnd?.();
     }
   };
 
@@ -48,6 +58,11 @@ export function BackupCompareModal({
     try {
       setError(null);
       setBusy(true);
+      onProgressStart?.(
+        `Opening & Comparing ${file.name}`,
+        `Parsing ${file.name} and comparing against live ${moduleAcronym} blocks...`,
+        "backup_compare"
+      );
       const text = await file.text();
       const res = await api.parseAsBuiltFile(file.name, text, moduleAcronym);
       setParsed(res);
@@ -55,6 +70,7 @@ export function BackupCompareModal({
       setError(err instanceof Error ? err.message : "Failed to parse As-Built file");
     } finally {
       setBusy(false);
+      onProgressEnd?.();
     }
   };
 
@@ -62,6 +78,11 @@ export function BackupCompareModal({
     try {
       setError(null);
       setBusy(true);
+      onProgressStart?.(
+        `Loading Saved ${moduleAcronym} Backup`,
+        `Reading backup ${backupId} into staged editor...`,
+        "backup_load"
+      );
       const blocks = await api.loadBackupBlocks(backupId);
       onApplyBlocks(blocks);
       onClose();
@@ -69,6 +90,7 @@ export function BackupCompareModal({
       setError(err instanceof Error ? err.message : "Failed to load backup");
     } finally {
       setBusy(false);
+      onProgressEnd?.();
     }
   };
 

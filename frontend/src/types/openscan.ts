@@ -7,6 +7,29 @@ export interface AdapterOption {
   channel?: string | null;
 }
 
+export interface AutoDetectPortResponse {
+  found: boolean;
+  port?: string | null;
+  baudrate?: number | null;
+  firmware?: string | null;
+  is_stn: boolean;
+  description: string;
+  adapters: AdapterOption[];
+}
+
+export interface OperationProgress {
+  active: boolean;
+  operation: string;
+  title: string;
+  detail: string;
+  current: number;
+  total: number;
+  percent: number | null;
+  module?: string | null;
+  bus?: string | null;
+  blocks_read: number;
+}
+
 export interface VehicleProfileSummary {
   id: string;
   display_name: string;

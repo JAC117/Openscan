@@ -11,7 +11,7 @@ import threading
 from typing import Any
 
 from ..adapters.base import BusFrameEvent, TransportAdapter
-from ..adapters.elm327 import Elm327StnAdapter, list_serial_ports
+from ..adapters.elm327 import Elm327StnAdapter, detect_elm327_port, list_serial_ports
 from ..adapters.socketcan import SocketCanAdapter, list_socketcan_interfaces
 from ..asbuilt.backup import (
     BackupManager,
@@ -51,6 +51,7 @@ from .models import (
     AsBuiltBlockOut,
     AsBuiltPreviewResponse,
     AsBuiltWriteResponse,
+    AutoDetectPortResponse,
     BackupMetadataOut,
     BlockDiffOut,
     ConnectionStatus,
@@ -64,6 +65,7 @@ from .models import (
     MasterBackupModuleResultOut,
     MasterBackupOut,
     ModuleAsBuiltResponse,
+    OperationProgressOut,
     ParameterOptionOut,
     ParsedBlockOut,
     ParseFileResponse,
@@ -102,6 +104,11 @@ class DiagnosticSessionManager:
         self._ws_queues: set[asyncio.Queue[dict[str, Any]]] = set()
         self._loop: asyncio.AbstractEventLoop | None = None
 
+        # Lock-free-to-session live operation progress state & WebSocket subscribers
+        self._progress_lock = threading.Lock()
+        self._progress: dict[str, Any] = OperationProgressOut().model_dump()
+        self._progress_ws_queues: set[asyncio.Queue[dict[str, Any]]] = set()
+
     def set_event_loop(self, loop: asyncio.AbstractEventLoop) -> None:
         self._loop = loop
 
@@ -122,6 +129,71 @@ class DiagnosticSessionManager:
             queue.put_nowait(item)
         except asyncio.QueueFull:
             pass
+
+    @staticmethod
+    def _enqueue_latest(queue: asyncio.Queue[dict[str, Any]], item: dict[str, Any]) -> None:
+        try:
+            while queue.full():
+                queue.get_nowait()
+            queue.put_nowait(item)
+        except Exception:
+            pass
+
+    def _update_progress(
+        self,
+        *,
+        operation: str,
+        title: str,
+        detail: str = "",
+        current: int = 0,
+        total: int = 0,
+        percent: int | None = None,
+        module: str | None = None,
+        bus: str | None = None,
+        blocks_read: int = 0,
+        active: bool = True,
+    ) -> None:
+        computed_pct = percent
+        if computed_pct is None and total > 0:
+            computed_pct = max(0, min(100, int(round((current / total) * 100))))
+        payload = {
+            "active": active,
+            "operation": operation,
+            "title": title,
+            "detail": detail,
+            "current": current,
+            "total": total,
+            "percent": computed_pct,
+            "module": module,
+            "bus": bus,
+            "blocks_read": blocks_read,
+        }
+        with self._progress_lock:
+            self._progress = payload
+        if not self._progress_ws_queues:
+            return
+        for queue in list(self._progress_ws_queues):
+            if self._loop and self._loop.is_running():
+                self._loop.call_soon_threadsafe(self._enqueue_latest, queue, payload)
+            else:
+                self._enqueue_latest(queue, payload)
+
+    def _clear_progress(self) -> None:
+        self._update_progress(operation="idle", title="", detail="", active=False)
+
+    def get_progress(self) -> OperationProgressOut:
+        with self._progress_lock:
+            return OperationProgressOut(**self._progress)
+
+    def subscribe_progress(self) -> tuple[dict[str, Any], asyncio.Queue[dict[str, Any]]]:
+        queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=32)
+        self._progress_ws_queues.add(queue)
+        with self._progress_lock:
+            snapshot = dict(self._progress)
+        return snapshot, queue
+
+    def unsubscribe_progress(self, queue: asyncio.Queue[dict[str, Any]]) -> None:
+        self._progress_ws_queues.discard(queue)
 
     def subscribe_bus_monitor(self) -> tuple[list[dict[str, Any]], asyncio.Queue[dict[str, Any]]]:
         queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=200)
@@ -149,13 +221,26 @@ class DiagnosticSessionManager:
 
     def list_adapters(self) -> list[AdapterOption]:
         options: list[AdapterOption] = []
+        serial_ports = list_serial_ports()
 
-        for port in list_serial_ports():
+        auto_option = AdapterOption(
+            id="elm327:auto",
+            adapter_type="elm327",
+            label="Auto-Detect COM Port (ELM327 / STN)",
+            description="Automatically probe all COM/USB serial ports & baud rates to find your OBD adapter",
+            port="auto",
+        )
+
+        # Put Auto-Detect first whenever physical serial COM ports are present
+        if serial_ports:
+            options.append(auto_option)
+
+        for port in serial_ports:
             options.append(
                 AdapterOption(
                     id=f"elm327:{port['device']}",
                     adapter_type="elm327",
-                    label=f"ELM327 / STN Serial ({port['device']})",
+                    label=f"ELM327 / STN Serial ({port['device']} — {port['description']})",
                     description=port["description"],
                     port=port["device"],
                 )
@@ -182,7 +267,42 @@ class DiagnosticSessionManager:
                 port="socket://127.0.0.1:35000",
             )
         )
+
+        if not serial_ports:
+            options.append(auto_option)
         return options
+
+    def auto_detect_serial_port(self) -> AutoDetectPortResponse:
+        """Actively probe all COM/tty ports to find a connected ELM327 / STN adapter."""
+        self._update_progress(
+            operation="detect_port",
+            title="Auto-Detecting COM Port",
+            detail="Scanning system COM / USB serial ports...",
+            current=0,
+            total=0,
+        )
+        try:
+            def _on_probe(msg: str, idx: int, total: int) -> None:
+                self._update_progress(
+                    operation="detect_port",
+                    title="Auto-Detecting COM Port",
+                    detail=msg,
+                    current=idx,
+                    total=total,
+                )
+
+            result = detect_elm327_port(progress_cb=_on_probe)
+            return AutoDetectPortResponse(
+                found=bool(result["found"]),
+                port=result.get("port"),
+                baudrate=result.get("baudrate"),
+                firmware=result.get("firmware"),
+                is_stn=bool(result.get("is_stn")),
+                description=str(result.get("description") or ""),
+                adapters=self.list_adapters(),
+            )
+        finally:
+            self._clear_progress()
 
     def status(self) -> ConnectionStatus:
         with self._lock:
@@ -214,27 +334,65 @@ class DiagnosticSessionManager:
             self.disconnect()
             profile = self.db.get_profile(profile_id) if profile_id else None
 
-            if adapter_type == "elm327":
-                if not port:
-                    raise ValueError("Serial port or socket:// URL is required for ELM327/STN adapter")
-                adapter: TransportAdapter = Elm327StnAdapter(port=port, baudrate=baudrate)
-            elif adapter_type == "socketcan":
-                adapter = SocketCanAdapter(channel=channel or "can0")
-            else:
-                raise ValueError(f"Unsupported adapter_type: {adapter_type}")
+            try:
+                if adapter_type == "elm327":
+                    resolved_port = (port or "").strip()
+                    resolved_baud = baudrate
+                    if not resolved_port or resolved_port.lower() == "auto":
+                        self._update_progress(
+                            operation="detect_port",
+                            title="Auto-Detecting COM Port",
+                            detail="Probing COM ports for ELM327 / STN adapter...",
+                        )
+                        detected = detect_elm327_port(
+                            progress_cb=lambda msg, idx, total: self._update_progress(
+                                operation="detect_port",
+                                title="Auto-Detecting COM Port",
+                                detail=msg,
+                                current=idx,
+                                total=total,
+                            )
+                        )
+                        if not detected["found"] or not detected["port"]:
+                            raise RuntimeError(
+                                detected.get("description")
+                                or "No ELM327 / STN adapter found on any COM port."
+                            )
+                        resolved_port = str(detected["port"])
+                        resolved_baud = int(detected.get("baudrate") or baudrate)
 
-            adapter.add_listener(self._on_bus_frame)
-            adapter.connect()
+                    self._update_progress(
+                        operation="connect",
+                        title="Connecting to Adapter",
+                        detail=f"Initializing ELM327 / STN on {resolved_port} ({resolved_baud} bps)...",
+                    )
+                    adapter: TransportAdapter = Elm327StnAdapter(
+                        port=resolved_port, baudrate=resolved_baud
+                    )
+                elif adapter_type == "socketcan":
+                    self._update_progress(
+                        operation="connect",
+                        title="Connecting to SocketCAN",
+                        detail=f"Opening Linux SocketCAN interface {channel or 'can0'}...",
+                    )
+                    adapter = SocketCanAdapter(channel=channel or "can0")
+                else:
+                    raise ValueError(f"Unsupported adapter_type: {adapter_type}")
 
-            self.adapter = adapter
-            self.uds = UdsClient(adapter)
-            self.active_profile = profile
-            # Always default to Read-Only Mode for safety!
-            self.write_enabled = False
-            self.vin = None
-            self.discovered.clear()
-            self._fully_probed_modules.clear()
-            return self.status()
+                adapter.add_listener(self._on_bus_frame)
+                adapter.connect()
+
+                self.adapter = adapter
+                self.uds = UdsClient(adapter)
+                self.active_profile = profile
+                # Always default to Read-Only Mode for safety!
+                self.write_enabled = False
+                self.vin = None
+                self.discovered.clear()
+                self._fully_probed_modules.clear()
+                return self.status()
+            finally:
+                self._clear_progress()
 
     def disconnect(self) -> ConnectionStatus:
         with self._lock:
@@ -334,177 +492,200 @@ class DiagnosticSessionManager:
             self._fully_probed_modules.clear()
             is_sim = self._is_simulator_adapter(adapter)
 
-            # 1. Auto-detect VIN directly from the connected vehicle
-            detected_vin = self._probe_vin(adapter, uds)
-            matched_profile = self.db.match_profile_by_vin(detected_vin) if detected_vin else None
+            self._update_progress(
+                operation="scan",
+                title="Scanning Vehicle Modules",
+                detail="Reading Vehicle Identification Number (VIN 0xF190) on HS-CAN...",
+                bus="HS-CAN",
+            )
+            try:
+                # 1. Auto-detect VIN directly from the connected vehicle
+                detected_vin = self._probe_vin(adapter, uds)
+                matched_profile = self.db.match_profile_by_vin(detected_vin) if detected_vin else None
 
-            # Build candidate module list: matched profile modules (if any) + all standard Ford CAN IDs
-            candidates_by_tx: dict[int, ModuleDefinition] = {}
-            if matched_profile is not None:
-                for m in matched_profile.modules:
-                    candidates_by_tx[m.tx_id] = m
-            for tx_id, (acronym, full_name, bus_name) in STANDARD_FORD_MODULES.items():
-                if tx_id not in candidates_by_tx:
-                    candidates_by_tx[tx_id] = ModuleDefinition(
-                        acronym=acronym,
-                        name=full_name,
-                        bus=bus_name,
-                        tx_id=tx_id,
-                        rx_id=tx_id + 0x08,
-                        part_number="UNKNOWN",
-                        strategy="UNKNOWN",
-                        asbuilt_blocks=[],
-                        parameters=[],
-                    )
-
-            # Choose pins 3 & 11 bus order: prefer MS-CAN first only if matched profile is explicitly MS-CAN,
-            # otherwise prefer HS2-CAN (500 kbps on pins 3/11, used by 2018+ / Next-Gen Ford) before MS-CAN (125 kbps).
-            profile_buses = {m.bus for m in matched_profile.modules} if matched_profile else set()
-            if "MS-CAN" in profile_buses and "HS2-CAN" not in profile_buses:
-                secondary_buses = ("MS-CAN", "HS2-CAN")
-            else:
-                secondary_buses = ("HS2-CAN", "MS-CAN")
-
-            active_modules: list[ModuleDefinition] = []
-            found_tx_ids: set[int] = set()
-            pins_3_11_found = False
-
-            # 2. Scan HS-CAN (pins 6/14, 500k), then pins 3/11 (HS2-CAN 500k and/or MS-CAN 125k).
-            # Every unfound candidate is probed across buses because modern Fords move modules
-            # (e.g. APIM, IPC, RCM, SCCM, TCU) from HS-CAN onto HS2-CAN.
-            for bus in ("HS-CAN", *secondary_buses):
-                if bus in ("HS2-CAN", "MS-CAN") and pins_3_11_found and not is_sim:
-                    # Physical OBD pins 3 & 11 run at a single speed (500k HS2-CAN OR 125k MS-CAN)
-                    continue
-
-                remaining = [
-                    mod for tx_id, mod in candidates_by_tx.items() if tx_id not in found_tx_ids
-                ]
-                if not remaining:
-                    break
-
-                # Prioritize modules expected on this bus first
-                remaining.sort(key=lambda m: (0 if m.bus == bus else 1, m.tx_id))
-                adapter.set_bus(bus)
-                found_on_this_bus = 0
-
-                for mod in remaining:
-                    try:
-                        part_str = mod.part_number
-                        strat_str = mod.strategy
-                        responded = False
-
-                        try:
-                            part_raw = uds.read_data_by_identifier(
-                                mod.tx_id, mod.rx_id, DID_PART_NUMBER
-                            )
-                            part_str = (
-                                part_raw.decode("ascii", errors="ignore").strip("\x00 ") or part_str
-                            )
-                            responded = True
-                        except UdsNegativeResponseError:
-                            # Module IS alive on the bus even if it doesn't support 0xF113
-                            responded = True
-
-                        try:
-                            strat_raw = uds.read_data_by_identifier(
-                                mod.tx_id, mod.rx_id, DID_STRATEGY
-                            )
-                            strat_str = (
-                                strat_raw.decode("ascii", errors="ignore").strip("\x00 ")
-                                or strat_str
-                            )
-                            responded = True
-                        except UdsNegativeResponseError:
-                            responded = True
-                        except TimeoutError:
-                            if not responded:
-                                raise
-
-                        if not responded:
-                            continue
-
-                        found_tx_ids.add(mod.tx_id)
-                        found_on_this_bus += 1
-
-                        if detected_vin is None:
-                            try:
-                                vin_raw = uds.read_data_by_identifier(mod.tx_id, mod.rx_id, DID_VIN)
-                                cand = vin_raw.decode("ascii", errors="ignore").strip("\x00 ").upper()
-                                if len(cand) >= 11:
-                                    detected_vin = cand
-                            except Exception:
-                                pass
-
-                        block_defs = (
-                            self._read_dynamic_block_defs(
-                                uds, mod.tx_id, mod.rx_id, mod.asbuilt_blocks
-                            )
-                            if is_sim
-                            else mod.asbuilt_blocks
+                # Build candidate module list: matched profile modules (if any) + all standard Ford CAN IDs
+                candidates_by_tx: dict[int, ModuleDefinition] = {}
+                if matched_profile is not None:
+                    for m in matched_profile.modules:
+                        candidates_by_tx[m.tx_id] = m
+                for tx_id, (acronym, full_name, bus_name) in STANDARD_FORD_MODULES.items():
+                    if tx_id not in candidates_by_tx:
+                        candidates_by_tx[tx_id] = ModuleDefinition(
+                            acronym=acronym,
+                            name=full_name,
+                            bus=bus_name,
+                            tx_id=tx_id,
+                            rx_id=tx_id + 0x08,
+                            part_number="UNKNOWN",
+                            strategy="UNKNOWN",
+                            asbuilt_blocks=[],
+                            parameters=[],
                         )
-                        resolved_mod = ModuleDefinition(
-                            acronym=mod.acronym,
-                            name=mod.name,
-                            bus=bus,  # Record the actual CAN bus where this ECU responded
-                            tx_id=mod.tx_id,
-                            rx_id=mod.rx_id,
-                            part_number=part_str,
-                            strategy=strat_str,
-                            asbuilt_blocks=block_defs,
-                            parameters=mod.parameters,
-                        )
-                        active_modules.append(resolved_mod)
-                        disc = DiscoveredModule(
-                            acronym=resolved_mod.acronym,
-                            name=resolved_mod.name,
-                            bus=resolved_mod.bus,
-                            tx_id=f"0x{resolved_mod.tx_id:03X}",
-                            rx_id=f"0x{resolved_mod.rx_id:03X}",
-                            part_number=part_str,
-                            strategy=strat_str,
-                            block_count=len(resolved_mod.asbuilt_blocks),
-                            parameter_count=len(resolved_mod.parameters),
-                        )
-                        self.discovered[resolved_mod.acronym] = disc
-                    except Exception:
+
+                # Choose pins 3 & 11 bus order: prefer MS-CAN first only if matched profile is explicitly MS-CAN,
+                # otherwise prefer HS2-CAN (500 kbps on pins 3/11, used by 2018+ / Next-Gen Ford) before MS-CAN (125 kbps).
+                profile_buses = {m.bus for m in matched_profile.modules} if matched_profile else set()
+                if "MS-CAN" in profile_buses and "HS2-CAN" not in profile_buses:
+                    secondary_buses = ("MS-CAN", "HS2-CAN")
+                else:
+                    secondary_buses = ("HS2-CAN", "MS-CAN")
+
+                active_modules: list[ModuleDefinition] = []
+                found_tx_ids: set[int] = set()
+                pins_3_11_found = False
+                total_candidates = len(candidates_by_tx)
+
+                # 2. Scan HS-CAN (pins 6/14, 500k), then pins 3/11 (HS2-CAN 500k and/or MS-CAN 125k).
+                # Every unfound candidate is probed across buses because modern Fords move modules
+                # (e.g. APIM, IPC, RCM, SCCM, TCU) from HS-CAN onto HS2-CAN.
+                for bus_idx, bus in enumerate(("HS-CAN", *secondary_buses)):
+                    if bus in ("HS2-CAN", "MS-CAN") and pins_3_11_found and not is_sim:
+                        # Physical OBD pins 3 & 11 run at a single speed (500k HS2-CAN OR 125k MS-CAN)
                         continue
 
-                if bus in ("HS2-CAN", "MS-CAN") and found_on_this_bus > 0:
-                    pins_3_11_found = True
+                    remaining = [
+                        mod for tx_id, mod in candidates_by_tx.items() if tx_id not in found_tx_ids
+                    ]
+                    if not remaining:
+                        break
 
-            if matched_profile is None and detected_vin:
-                matched_profile = self.db.match_profile_by_vin(detected_vin)
+                    # Prioritize modules expected on this bus first
+                    remaining.sort(key=lambda m: (0 if m.bus == bus else 1, m.tx_id))
+                    adapter.set_bus(bus)
+                    found_on_this_bus = 0
 
-            self.vin = detected_vin or (matched_profile.sample_vin if matched_profile else "UNKNOWN")
-            if matched_profile is not None:
-                self.active_profile = VehicleProfile(
-                    id=matched_profile.id,
-                    make=matched_profile.make,
-                    model=matched_profile.model,
-                    years=matched_profile.years,
-                    platform=matched_profile.platform,
-                    sample_vin=self.vin,
-                    description=matched_profile.description,
-                    modules=active_modules,
+                    for idx_in_bus, mod in enumerate(remaining, start=1):
+                        base_pct = 0 if bus_idx == 0 else 50
+                        step_pct = base_pct + int(round((idx_in_bus / max(len(remaining), 1)) * 50))
+                        self._update_progress(
+                            operation="scan",
+                            title="Scanning Vehicle Modules",
+                            detail=f"Probing {mod.acronym} (0x{mod.tx_id:03X}) on {bus} — {len(active_modules)} found so far",
+                            current=idx_in_bus,
+                            total=len(remaining),
+                            percent=min(99, step_pct),
+                            module=mod.acronym,
+                            bus=bus,
+                            blocks_read=len(active_modules),
+                        )
+                        try:
+                            part_str = mod.part_number
+                            strat_str = mod.strategy
+                            responded = False
+
+                            try:
+                                part_raw = uds.read_data_by_identifier(
+                                    mod.tx_id, mod.rx_id, DID_PART_NUMBER
+                                )
+                                part_str = (
+                                    part_raw.decode("ascii", errors="ignore").strip("\x00 ") or part_str
+                                )
+                                responded = True
+                            except UdsNegativeResponseError:
+                                # Module IS alive on the bus even if it doesn't support 0xF113
+                                responded = True
+
+                            try:
+                                strat_raw = uds.read_data_by_identifier(
+                                    mod.tx_id, mod.rx_id, DID_STRATEGY
+                                )
+                                strat_str = (
+                                    strat_raw.decode("ascii", errors="ignore").strip("\x00 ")
+                                    or strat_str
+                                )
+                                responded = True
+                            except UdsNegativeResponseError:
+                                responded = True
+                            except TimeoutError:
+                                if not responded:
+                                    raise
+
+                            if not responded:
+                                continue
+
+                            found_tx_ids.add(mod.tx_id)
+                            found_on_this_bus += 1
+
+                            if detected_vin is None:
+                                try:
+                                    vin_raw = uds.read_data_by_identifier(mod.tx_id, mod.rx_id, DID_VIN)
+                                    cand = vin_raw.decode("ascii", errors="ignore").strip("\x00 ").upper()
+                                    if len(cand) >= 11:
+                                        detected_vin = cand
+                                except Exception:
+                                    pass
+
+                            block_defs = (
+                                self._read_dynamic_block_defs(
+                                    uds, mod.tx_id, mod.rx_id, mod.asbuilt_blocks
+                                )
+                                if is_sim
+                                else mod.asbuilt_blocks
+                            )
+                            resolved_mod = ModuleDefinition(
+                                acronym=mod.acronym,
+                                name=mod.name,
+                                bus=bus,  # Record the actual CAN bus where this ECU responded
+                                tx_id=mod.tx_id,
+                                rx_id=mod.rx_id,
+                                part_number=part_str,
+                                strategy=strat_str,
+                                asbuilt_blocks=block_defs,
+                                parameters=mod.parameters,
+                            )
+                            active_modules.append(resolved_mod)
+                            disc = DiscoveredModule(
+                                acronym=resolved_mod.acronym,
+                                name=resolved_mod.name,
+                                bus=resolved_mod.bus,
+                                tx_id=f"0x{resolved_mod.tx_id:03X}",
+                                rx_id=f"0x{resolved_mod.rx_id:03X}",
+                                part_number=part_str,
+                                strategy=strat_str,
+                                block_count=len(resolved_mod.asbuilt_blocks),
+                                parameter_count=len(resolved_mod.parameters),
+                            )
+                            self.discovered[resolved_mod.acronym] = disc
+                        except Exception:
+                            continue
+
+                    if bus in ("HS2-CAN", "MS-CAN") and found_on_this_bus > 0:
+                        pins_3_11_found = True
+
+                if matched_profile is None and detected_vin:
+                    matched_profile = self.db.match_profile_by_vin(detected_vin)
+
+                self.vin = detected_vin or (matched_profile.sample_vin if matched_profile else "UNKNOWN")
+                if matched_profile is not None:
+                    self.active_profile = VehicleProfile(
+                        id=matched_profile.id,
+                        make=matched_profile.make,
+                        model=matched_profile.model,
+                        years=matched_profile.years,
+                        platform=matched_profile.platform,
+                        sample_vin=self.vin,
+                        description=matched_profile.description,
+                        modules=active_modules,
+                    )
+                else:
+                    self.active_profile = VehicleProfile(
+                        id="detected_vehicle",
+                        make="Ford / Mazda",
+                        model=f"Detected Vehicle ({self.vin})" if self.vin != "UNKNOWN" else "Blank Vehicle",
+                        years=[2026],
+                        platform="CAN",
+                        sample_vin=self.vin,
+                        description="Auto-detected CAN vehicle",
+                        modules=active_modules,
+                    )
+                return ScanResponse(
+                    vin=self.vin,
+                    profile_id=self.active_profile.id,
+                    vehicle_name=self.active_profile.display_name,
+                    modules=list(self.discovered.values()),
                 )
-            else:
-                self.active_profile = VehicleProfile(
-                    id="detected_vehicle",
-                    make="Ford / Mazda",
-                    model=f"Detected Vehicle ({self.vin})" if self.vin != "UNKNOWN" else "Blank Vehicle",
-                    years=[2026],
-                    platform="CAN",
-                    sample_vin=self.vin,
-                    description="Auto-detected CAN vehicle",
-                    modules=active_modules,
-                )
-            return ScanResponse(
-                vin=self.vin,
-                profile_id=self.active_profile.id,
-                vehicle_name=self.active_profile.display_name,
-                modules=list(self.discovered.values()),
-            )
+            finally:
+                self._clear_progress()
 
     @staticmethod
     def _split_did_into_lines(
@@ -609,6 +790,7 @@ class DiagnosticSessionManager:
         uds: UdsClient,
         mod: ModuleDefinition,
         already_read: dict[int, bytes] | None = None,
+        progress_cb: Any = None,
     ) -> dict[int, bytes]:
         """Auto-discover all live Ford As-Built DIDs (0xDE00..0xDE7F and 0xDEA0..0xDEAF) on real ECUs."""
         known = already_read or {}
@@ -626,11 +808,17 @@ class DiagnosticSessionManager:
                     consecutive_misses = 0
                     found_in_range = True
                     continue
+                if progress_cb is not None:
+                    lines_est = sum(max(1, (len(v) + 4) // 5) for v in {**known, **found_raw}.values())
+                    progress_cb(did, lines_est)
                 try:
                     raw = uds.read_data_by_identifier(mod.tx_id, mod.rx_id, did)
                     found_raw[did] = raw
                     consecutive_misses = 0
                     found_in_range = True
+                    if progress_cb is not None:
+                        lines_est = sum(max(1, (len(v) + 4) // 5) for v in {**known, **found_raw}.values())
+                        progress_cb(did, lines_est)
                 except UdsNegativeResponseError:
                     consecutive_misses += 1
                     # Stop quickly if the start of a range isn't supported, or after 4 misses post-hit
@@ -642,7 +830,16 @@ class DiagnosticSessionManager:
                     break
         return found_raw
 
-    def _read_module_live_blocks(self, mod: ModuleDefinition) -> dict[str, bytes]:
+    def _read_module_live_blocks(
+        self,
+        mod: ModuleDefinition,
+        *,
+        progress_op: str | None = None,
+        progress_title: str | None = None,
+        outer_current: int | None = None,
+        outer_total: int | None = None,
+        outer_blocks_base: int = 0,
+    ) -> dict[str, bytes]:
         with self._lock:
             adapter, uds, _ = self._require_connected()
             adapter.set_bus(mod.bus)
@@ -654,8 +851,36 @@ class DiagnosticSessionManager:
             for blk in mod.asbuilt_blocks:
                 by_did.setdefault(blk.did, []).append(blk)
 
+            total_known_dids = len(by_did)
             raw_by_did: dict[int, bytes] = {}
-            for did in by_did:
+            for did_idx, did in enumerate(by_did, start=1):
+                if progress_op:
+                    lines_est = outer_blocks_base + sum(
+                        max(1, (len(v) + 4) // 5) for v in raw_by_did.values()
+                    )
+                    if outer_total is not None and outer_current is not None:
+                        pct = int(round(((outer_current - 1) / max(outer_total, 1)) * 100))
+                        detail = f"Module {outer_current}/{outer_total}: {mod.acronym} ({mod.bus}) — reading DID 0x{did:04X}"
+                        cur, tot = outer_current, outer_total
+                    else:
+                        pct = (
+                            int(round((did_idx / max(total_known_dids, 1)) * 100))
+                            if (is_sim or mod_key in self._fully_probed_modules)
+                            else None
+                        )
+                        detail = f"Reading {mod.acronym} (0x{mod.tx_id:03X}) on {mod.bus} — DID 0x{did:04X}"
+                        cur, tot = did_idx, total_known_dids
+                    self._update_progress(
+                        operation=progress_op,
+                        title=progress_title or f"Opening {mod.acronym}",
+                        detail=detail,
+                        current=cur,
+                        total=tot,
+                        percent=pct,
+                        module=mod.acronym,
+                        bus=mod.bus,
+                        blocks_read=lines_est,
+                    )
                 try:
                     raw_by_did[did] = uds.read_data_by_identifier(mod.tx_id, mod.rx_id, did)
                 except UdsNegativeResponseError:
@@ -667,7 +892,32 @@ class DiagnosticSessionManager:
             # - connected to a real vehicle ECU that hasn't been fully probed yet this session
             should_probe = (not raw_by_did) or (not is_sim and mod_key not in self._fully_probed_modules)
             if should_probe:
-                probed_raw = self._probe_standard_ford_dids(uds, mod, already_read=raw_by_did)
+                def _on_probe_did(did: int, lines_est: int) -> None:
+                    if not progress_op:
+                        return
+                    if outer_total is not None and outer_current is not None:
+                        pct = int(round(((outer_current - 1) / max(outer_total, 1)) * 100))
+                        detail = f"Module {outer_current}/{outer_total}: {mod.acronym} ({mod.bus}) — scanning DID 0x{did:04X}"
+                        cur, tot = outer_current, outer_total
+                    else:
+                        pct = None
+                        detail = f"Scanning {mod.acronym} (0x{mod.tx_id:03X}) on {mod.bus} — DID 0x{did:04X}"
+                        cur, tot = 0, 0
+                    self._update_progress(
+                        operation=progress_op,
+                        title=progress_title or f"Opening {mod.acronym}",
+                        detail=detail,
+                        current=cur,
+                        total=tot,
+                        percent=pct,
+                        module=mod.acronym,
+                        bus=mod.bus,
+                        blocks_read=outer_blocks_base + lines_est,
+                    )
+
+                probed_raw = self._probe_standard_ford_dids(
+                    uds, mod, already_read=raw_by_did, progress_cb=_on_probe_did
+                )
                 raw_by_did.update(probed_raw)
                 self._fully_probed_modules.add(mod_key)
 
@@ -728,46 +978,60 @@ class DiagnosticSessionManager:
             if mod is None:
                 raise KeyError(f"Module {acronym} not found in profile {profile.id}")
 
-            live_blocks = self._read_module_live_blocks(mod)
-            # Re-fetch mod in case _read_module_live_blocks cached newly discovered blocks
-            mod = self.active_profile.get_module(acronym) or mod
-            disc = self.discovered.get(mod.acronym)
-
-            blocks_out: list[AsBuiltBlockOut] = []
-            for blk in mod.asbuilt_blocks:
-                data = live_blocks.get(blk.block)
-                if data is None:
-                    continue
-                cs = calculate_checksum_for_label(blk.block, data)
-                blocks_out.append(
-                    AsBuiltBlockOut(
-                        block=blk.block,
-                        did=f"0x{blk.did:04X}",
-                        data_length=len(data),
-                        data_hex=data.hex().upper(),
-                        checksum=f"{cs:02X}",
-                        groups=format_hex_groups(data + bytes([cs])),
-                        checksum_valid=True,
-                        description=blk.description,
-                    )
-                )
-
-            ref_params = [
-                ReferenceParameterOut(name=r["name"], reference_value=r["reference_value"])
-                for r in self.db.load_reference_parameters(profile.id, mod.acronym)
-            ]
-
-            return ModuleAsBuiltResponse(
-                acronym=mod.acronym,
-                name=mod.name,
+            self._update_progress(
+                operation="read_module",
+                title=f"Opening {mod.acronym} ({mod.name})",
+                detail=f"Switching to {mod.bus} and reading As-Built blocks from 0x{mod.tx_id:03X}...",
+                module=mod.acronym,
                 bus=mod.bus,
-                tx_id=f"0x{mod.tx_id:03X}",
-                part_number=disc.part_number if disc else mod.part_number,
-                strategy=disc.strategy if disc else mod.strategy,
-                blocks=blocks_out,
-                parameters=self._decode_parameters(mod, live_blocks),
-                reference_parameters=ref_params,
             )
+            try:
+                live_blocks = self._read_module_live_blocks(
+                    mod,
+                    progress_op="read_module",
+                    progress_title=f"Opening {mod.acronym} ({mod.name})",
+                )
+                # Re-fetch mod in case _read_module_live_blocks cached newly discovered blocks
+                mod = self.active_profile.get_module(acronym) or mod
+                disc = self.discovered.get(mod.acronym)
+
+                blocks_out: list[AsBuiltBlockOut] = []
+                for blk in mod.asbuilt_blocks:
+                    data = live_blocks.get(blk.block)
+                    if data is None:
+                        continue
+                    cs = calculate_checksum_for_label(blk.block, data)
+                    blocks_out.append(
+                        AsBuiltBlockOut(
+                            block=blk.block,
+                            did=f"0x{blk.did:04X}",
+                            data_length=len(data),
+                            data_hex=data.hex().upper(),
+                            checksum=f"{cs:02X}",
+                            groups=format_hex_groups(data + bytes([cs])),
+                            checksum_valid=True,
+                            description=blk.description,
+                        )
+                    )
+
+                ref_params = [
+                    ReferenceParameterOut(name=r["name"], reference_value=r["reference_value"])
+                    for r in self.db.load_reference_parameters(profile.id, mod.acronym)
+                ]
+
+                return ModuleAsBuiltResponse(
+                    acronym=mod.acronym,
+                    name=mod.name,
+                    bus=mod.bus,
+                    tx_id=f"0x{mod.tx_id:03X}",
+                    part_number=disc.part_number if disc else mod.part_number,
+                    strategy=disc.strategy if disc else mod.strategy,
+                    blocks=blocks_out,
+                    parameters=self._decode_parameters(mod, live_blocks),
+                    reference_parameters=ref_params,
+                )
+            finally:
+                self._clear_progress()
 
     def _parse_proposed_blocks(
         self, mod: ModuleDefinition, proposed_hex_map: dict[str, str]
@@ -919,11 +1183,25 @@ class DiagnosticSessionManager:
             mod = profile.get_module(acronym)
             if mod is None:
                 raise KeyError(f"Module {acronym} not found")
-            live = self._read_module_live_blocks(mod)
-            vin = self.vin or profile.sample_vin
-            content = serialize_abt(live, vin=vin, module_acronym=mod.acronym)
-            filename = f"{vin}_{mod.acronym}.abt"
-            return filename, content
+            self._update_progress(
+                operation="backup_export",
+                title=f"Exporting {mod.acronym} Backup (.abt)",
+                detail=f"Reading live blocks from {mod.acronym} ({mod.bus})...",
+                module=mod.acronym,
+                bus=mod.bus,
+            )
+            try:
+                live = self._read_module_live_blocks(
+                    mod,
+                    progress_op="backup_export",
+                    progress_title=f"Exporting {mod.acronym} Backup (.abt)",
+                )
+                vin = self.vin or profile.sample_vin
+                content = serialize_abt(live, vin=vin, module_acronym=mod.acronym)
+                filename = f"{vin}_{mod.acronym}.abt"
+                return filename, content
+            finally:
+                self._clear_progress()
 
     def parse_and_compare_file(
         self, filename: str, content: str, compare_module: str | None = None
@@ -947,10 +1225,24 @@ class DiagnosticSessionManager:
                 if self.adapter and self.adapter.connected and self.active_profile:
                     mod = self.active_profile.get_module(compare_module)
                     if mod is not None:
-                        live = self._read_module_live_blocks(mod)
-                        target = {b.label: b.data for b in parsed.blocks}
-                        diffs = diff_asbuilt(live, target)
-                        diffs_out = [BlockDiffOut(**asdict(d)) for d in diffs]
+                        self._update_progress(
+                            operation="backup_compare",
+                            title=f"Comparing Backup Against {mod.acronym}",
+                            detail=f"Reading live blocks from {mod.acronym} ({mod.bus}) to diff against {filename}...",
+                            module=mod.acronym,
+                            bus=mod.bus,
+                        )
+                        try:
+                            live = self._read_module_live_blocks(
+                                mod,
+                                progress_op="backup_compare",
+                                progress_title=f"Comparing Backup Against {mod.acronym}",
+                            )
+                            target = {b.label: b.data for b in parsed.blocks}
+                            diffs = diff_asbuilt(live, target)
+                            diffs_out = [BlockDiffOut(**asdict(d)) for d in diffs]
+                        finally:
+                            self._clear_progress()
 
         return ParseFileResponse(
             file_format=parsed.file_format,
@@ -1199,18 +1491,49 @@ class DiagnosticSessionManager:
                 if self.discovered
                 else list(profile.modules)
             )
+            ordered_modules = [
+                m
+                for bus in ("HS-CAN", "HS2-CAN", "MS-CAN")
+                for m in target_modules
+                if m.bus == bus
+            ]
+            total_mods = len(ordered_modules)
 
             vin = self.vin or profile.sample_vin
             payloads: list[tuple[MasterBackupModuleResult, dict[str, bytes] | None]] = []
+            total_lines_saved = 0
 
-            for bus in ("HS-CAN", "HS2-CAN", "MS-CAN"):
-                bus_mods = [m for m in target_modules if m.bus == bus]
-                if not bus_mods:
-                    continue
-                adapter.set_bus(bus)
-                for mod in bus_mods:
+            self._update_progress(
+                operation="master_backup",
+                title="Running Full-Vehicle Master Backup",
+                detail=f"Preparing to back up {total_mods} module(s) across HS-CAN, HS2-CAN & MS-CAN...",
+                current=0,
+                total=total_mods,
+                percent=0,
+                blocks_read=0,
+            )
+            try:
+                for mod_idx, mod in enumerate(ordered_modules, start=1):
+                    adapter.set_bus(mod.bus)
+                    self._update_progress(
+                        operation="master_backup",
+                        title="Running Full-Vehicle Master Backup",
+                        detail=f"Module {mod_idx}/{total_mods}: reading {mod.acronym} ({mod.name}) on {mod.bus}...",
+                        current=mod_idx - 1,
+                        total=total_mods,
+                        module=mod.acronym,
+                        bus=mod.bus,
+                        blocks_read=total_lines_saved,
+                    )
                     try:
-                        blocks = self._read_module_live_blocks(mod)
+                        blocks = self._read_module_live_blocks(
+                            mod,
+                            progress_op="master_backup",
+                            progress_title="Running Full-Vehicle Master Backup",
+                            outer_current=mod_idx,
+                            outer_total=total_mods,
+                            outer_blocks_base=total_lines_saved,
+                        )
                         if not blocks:
                             payloads.append(
                                 (
@@ -1227,6 +1550,7 @@ class DiagnosticSessionManager:
                                 )
                             )
                             continue
+                        total_lines_saved += len(blocks)
                         payloads.append(
                             (
                                 MasterBackupModuleResult(
@@ -1256,12 +1580,23 @@ class DiagnosticSessionManager:
                             )
                         )
 
-            meta = self.backups.save_master_backup(
-                vin=vin,
-                vehicle_name=profile.display_name,
-                module_payloads=payloads,
-            )
-            return self._master_to_out(meta)
+                self._update_progress(
+                    operation="master_backup",
+                    title="Running Full-Vehicle Master Backup",
+                    detail=f"Packaging {total_lines_saved} As-Built blocks into Master_Backup.zip...",
+                    current=total_mods,
+                    total=total_mods,
+                    percent=99,
+                    blocks_read=total_lines_saved,
+                )
+                meta = self.backups.save_master_backup(
+                    vin=vin,
+                    vehicle_name=profile.display_name,
+                    module_payloads=payloads,
+                )
+                return self._master_to_out(meta)
+            finally:
+                self._clear_progress()
 
     def list_master_backups(self) -> list[MasterBackupOut]:
         items = self.backups.list_master_backups(vin=self.vin)

@@ -16,6 +16,7 @@ from .models import (
     AsBuiltEditRequest,
     AsBuiltPreviewResponse,
     AsBuiltWriteResponse,
+    AutoDetectPortResponse,
     BackupMetadataOut,
     ConnectionStatus,
     ConnectRequest,
@@ -26,6 +27,7 @@ from .models import (
     LiveDataSampleResponse,
     MasterBackupOut,
     ModuleAsBuiltResponse,
+    OperationProgressOut,
     ParseFileRequest,
     ParseFileResponse,
     PidDefinitionOut,
@@ -72,6 +74,14 @@ def create_app(backup_dir: Path | None = None) -> FastAPI:
     @app.get("/api/v1/adapters", response_model=list[AdapterOption])
     def list_adapters() -> list[AdapterOption]:
         return session.list_adapters()
+
+    @app.post("/api/v1/adapters/auto-detect", response_model=AutoDetectPortResponse)
+    def auto_detect_adapter() -> AutoDetectPortResponse:
+        return session.auto_detect_serial_port()
+
+    @app.get("/api/v1/progress", response_model=OperationProgressOut)
+    def get_progress() -> OperationProgressOut:
+        return session.get_progress()
 
     @app.get("/api/v1/profiles", response_model=list[VehicleProfileSummary])
     def list_profiles() -> list[VehicleProfileSummary]:
@@ -275,6 +285,20 @@ def create_app(backup_dir: Path | None = None) -> FastAPI:
             pass
         finally:
             session.unsubscribe_bus_monitor(queue)
+
+    @app.websocket("/ws/progress")
+    async def progress_ws(websocket: WebSocket) -> None:
+        await websocket.accept()
+        snapshot, queue = session.subscribe_progress()
+        try:
+            await websocket.send_json(snapshot)
+            while True:
+                item = await queue.get()
+                await websocket.send_json(item)
+        except WebSocketDisconnect:
+            pass
+        finally:
+            session.unsubscribe_progress(queue)
 
     # Serve built frontend bundle if present (single-command production mode)
     frontend_dist = Path(__file__).resolve().parents[3] / "frontend" / "dist"
