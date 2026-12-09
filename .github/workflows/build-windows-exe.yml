@@ -1,0 +1,88 @@
+name: Build Standalone Windows EXE
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-exe:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install backend and PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ./backend pyinstaller
+
+      - name: Build frontend bundle if missing
+        if: hashFiles('frontend/dist/index.html') == ''
+        run: |
+          cd frontend
+          npm ci
+          npm run build
+
+      - name: Compile standalone Openscan.exe
+        run: |
+          python -m PyInstaller --clean --noconfirm packaging/openscan.spec
+
+      - name: Smoke-test compiled Openscan.exe
+        shell: pwsh
+        run: |
+          $exe = Resolve-Path "dist\Openscan.exe"
+          Write-Host "Testing $exe ($((Get-Item $exe).Length) bytes)..."
+          $proc = Start-Process -FilePath $exe -ArgumentList "--no-browser", "--port", "18765" -PassThru -NoNewWindow
+          try {
+            $ready = $false
+            for ($i = 0; $i -lt 40; $i++) {
+              Start-Sleep -Milliseconds 500
+              try {
+                $health = Invoke-RestMethod -Uri "http://127.0.0.1:18765/api/v1/health" -TimeoutSec 2
+                if ($health.status -eq "ok") {
+                  $ready = $true
+                  break
+                }
+              } catch {}
+            }
+            if (-not $ready) {
+              throw "Openscan.exe failed to respond on /api/v1/health"
+            }
+            $profiles = Invoke-RestMethod -Uri "http://127.0.0.1:18765/api/v1/profiles" -TimeoutSec 5
+            if ($profiles.Count -lt 4) {
+              throw "Expected >= 4 bundled vehicle profiles, got $($profiles.Count)"
+            }
+            $ui = Invoke-WebRequest -Uri "http://127.0.0.1:18765/" -UseBasicParsing -TimeoutSec 5
+            if ($ui.StatusCode -ne 200 -or $ui.Content -notmatch "Openscan") {
+              throw "Bundled frontend UI did not serve properly"
+            }
+            Write-Host "Smoke test PASSED: $($profiles.Count) vehicle profiles + UI served from standalone Openscan.exe!"
+          } finally {
+            if ($proc -and -not $proc.HasExited) {
+              Stop-Process -Id $proc.Id -Force
+            }
+          }
+
+      - name: Upload Openscan.exe artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Openscan-Windows-x64
+          path: dist/Openscan.exe
+          if-no-files-found: error
+
+      - name: Attach Openscan.exe to GitHub Release (on tag push)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/Openscan.exe
+          generate_release_notes: true

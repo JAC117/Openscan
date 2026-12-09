@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import json
 from pathlib import Path
+import sys
 from typing import Any
 
 import jsonschema
@@ -93,7 +94,15 @@ class VehicleProfile:
 
 
 def default_database_dir() -> Path:
-    """Resolve the repository's database/ directory."""
+    """Resolve the repository's (or PyInstaller bundle's) database/ directory."""
+    if getattr(sys, "frozen", False):
+        # Allow optional user-editable database/ folder beside Openscan.exe
+        exe_override = Path(sys.executable).resolve().parent / "database"
+        if (exe_override / "schema" / "vehicle_profile.schema.json").is_file():
+            return exe_override
+        meipass = getattr(sys, "_MEIPASS", None)
+        if meipass:
+            return Path(meipass) / "database"
     # .../backend/openscan/database/loader.py -> .../database
     return Path(__file__).resolve().parents[3] / "database"
 

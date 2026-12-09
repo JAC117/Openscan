@@ -6,6 +6,7 @@ import asyncio
 from contextlib import asynccontextmanager
 from pathlib import Path
 import re
+import sys
 from urllib.parse import urlparse
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
@@ -326,8 +327,11 @@ def create_app(backup_dir: Path | None = None) -> FastAPI:
         finally:
             session.unsubscribe_progress(queue)
 
-    # Serve built frontend bundle if present (single-command production mode)
-    frontend_dist = Path(__file__).resolve().parents[3] / "frontend" / "dist"
+    # Serve built frontend bundle if present (single-command & standalone EXE mode)
+    if getattr(sys, "frozen", False) and getattr(sys, "_MEIPASS", None):
+        frontend_dist = Path(sys._MEIPASS) / "frontend" / "dist"
+    else:
+        frontend_dist = Path(__file__).resolve().parents[3] / "frontend" / "dist"
     if frontend_dist.is_dir():
         app.mount("/", StaticFiles(directory=str(frontend_dist), html=True), name="frontend")
 
