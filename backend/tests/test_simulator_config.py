@@ -188,18 +188,49 @@ def test_everest_hs2_can_discovery_and_master_backup(tmp_path: Path) -> None:
             scan = client.post("/api/v1/vehicle/scan").json()
             assert scan["profile_id"] == "ford_everest_2022_2026"
             by_acr = {m["acronym"]: m for m in scan["modules"]}
-            assert len(by_acr) == 15
-            # HS-CAN modules
-            for acr in ("BCM", "GWM", "IPMA", "AWD", "BCMC", "ABS", "PSCM"):
+            assert len(by_acr) == 29
+            # HS-CAN modules (13)
+            for acr in (
+                "BCM",
+                "GWM",
+                "IPMA",
+                "AWD",
+                "BCMC",
+                "ABS",
+                "PSCM",
+                "PCM",
+                "TCM",
+                "RDTCM",
+                "CCM",
+                "SODL",
+                "SODR",
+            ):
                 assert by_acr[acr]["bus"] == "HS-CAN"
-            # HS2-CAN modules (discovered via STN STP53 + STPBR 500000)
-            for acr in ("APIM", "IPC", "RCM", "DDM", "PDM", "ACM", "HVAC", "RGTM"):
+            # HS2-CAN modules (16, discovered via STN STP53 + STPBR 500000)
+            for acr in (
+                "APIM",
+                "IPC",
+                "RCM",
+                "DDM",
+                "PDM",
+                "ACM",
+                "HVAC",
+                "RGTM",
+                "SCCM",
+                "WACM",
+                "DSM",
+                "RTM",
+                "TCU",
+                "TRM",
+                "ATCM",
+                "FCIM",
+            ):
                 assert by_acr[acr]["bus"] == "HS2-CAN"
 
             master = client.post("/api/v1/backups/master/run")
             assert master.status_code == 200
             mdata = master.json()
-            assert mdata["module_count"] == 15
+            assert mdata["module_count"] == 29
             assert all(m["status"] == "saved" for m in mdata["modules"])
     finally:
         server.stop()
@@ -222,9 +253,9 @@ def test_real_hardware_full_did_sweep_and_large_ipma_block(tmp_path: Path) -> No
 
     server = _RealStnEmulator(profile_id="ford_everest_2022_2026", host="127.0.0.1", port=0)
 
-    # 1. Seed BCM with full contiguous blocks 0xDE00..0xDE0A (blocks 1..11, beyond starter YAML)
+    # 1. Seed BCM with extra contiguous blocks 0xDE04..0xDE08 and 0xDE0A beyond starter YAML
     bcm_ecu = server.virtual._ecus_by_bus["HS-CAN"][0x726]
-    for did in range(0xDE00, 0xDE09):
+    for did in range(0xDE04, 0xDE09):
         bcm_ecu.dids[did] = bytes([0x10 + (did & 0x0F), 0x22, 0x33, 0x44, 0x55])
     bcm_ecu.dids[0xDE0A] = bytes.fromhex("AA BB CC DD EE")
 
@@ -232,7 +263,7 @@ def test_real_hardware_full_did_sweep_and_large_ipma_block(tmp_path: Path) -> No
     ipma_ecu = server.virtual._ecus_by_bus["HS-CAN"][0x706]
     ipma_ecu.dids[0xDE01] = bytes((i % 251 for i in range(1005)))
 
-    # 3. Seed TCM (0x7E1 on HS-CAN, not in Everest starter YAML) with Blocks 162, 163, gap 164, 165
+    # 3. Replace TCM (0x7E1 on HS-CAN) with Blocks 162, 163, gap 164, 165 to test 1-block gap tolerance
     tcm_def = ModuleDefinition(
         acronym="TCM",
         name="Transmission Control Module",
@@ -251,9 +282,9 @@ def test_real_hardware_full_did_sweep_and_large_ipma_block(tmp_path: Path) -> No
     tcm_ecu.dids[0xDEA4] = bytes(15)  # 3 lines (7E1-165-01..03)
     server.virtual._ecus_by_bus["HS-CAN"][0x7E1] = tcm_ecu
 
-    # 4. Seed APIM (HS2-CAN) with extra blocks 0xDE02..0xDE04 beyond starter YAML
+    # 4. Seed APIM (HS2-CAN) with extra blocks 0xDE03 & 0xDE04 beyond starter YAML (15 starter + 2 extra = 17)
     apim_ecu = server.virtual._ecus_by_bus["HS2-CAN"][0x7D0]
-    for did in (0xDE02, 0xDE03, 0xDE04):
+    for did in (0xDE03, 0xDE04):
         apim_ecu.dids[did] = bytes([0xA0, 0xB0, 0xC0, 0xD0, did & 0xFF])
 
     # 5. Seed OCS (0x765 on HS2-CAN) with ZERO As-Built DIDs
@@ -297,17 +328,17 @@ def test_real_hardware_full_did_sweep_and_large_ipma_block(tmp_path: Path) -> No
             assert mod_results["TCM"]["status"] == "saved"
             assert mod_results["TCM"]["block_count"] == 6
 
-            # IPMA discovered Block 1 (1 line) + Block 2 (201 lines from 1,005-byte ISO-TP payload)
+            # IPMA discovered 8 starter lines + Block 2 (201 lines from 1,005-byte ISO-TP payload) = 209
             assert mod_results["IPMA"]["status"] == "saved"
-            assert mod_results["IPMA"]["block_count"] == 202
+            assert mod_results["IPMA"]["block_count"] == 209
 
-            # APIM on HS2-CAN swept beyond starter YAML (2 starter + 3 extra = 5 lines)
+            # APIM on HS2-CAN swept beyond starter YAML (15 starter + 2 extra = 17 lines)
             assert mod_results["APIM"]["status"] == "saved"
-            assert mod_results["APIM"]["block_count"] == 5
+            assert mod_results["APIM"]["block_count"] == 17
 
-            # BCM merged Blocks 1..9 + starter 10..73 + Block 11 -> at least 24 lines
+            # BCM merged starter blocks + extra probed blocks -> > 60 lines
             assert mod_results["BCM"]["status"] == "saved"
-            assert mod_results["BCM"]["block_count"] >= 24
+            assert mod_results["BCM"]["block_count"] >= 60
 
             # Verify ZIP archive contains valid .abt files with 100% valid checksums and 3-digit lines
             dl = client.get(f"/api/v1/backups/master/{master['master_id']}/download")
@@ -317,8 +348,8 @@ def test_real_hardware_full_did_sweep_and_large_ipma_block(tmp_path: Path) -> No
                 assert not any("_OCS_" in n for n in abt_names)
                 ipma_name = next(n for n in abt_names if "_IPMA_" in n)
                 parsed_ipma = parse_abt(zf.read(ipma_name).decode("utf-8"), filename=ipma_name)
-                assert len(parsed_ipma.blocks) == 202
-                assert parsed_ipma.blocks[-1].label == "706-02-201"
+                assert len(parsed_ipma.blocks) == 209
+                assert "706-02-201" in {b.label for b in parsed_ipma.blocks}
                 assert all(b.checksum_valid for b in parsed_ipma.blocks)
     finally:
         server.stop()

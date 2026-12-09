@@ -4,8 +4,8 @@ vehicle:
   model: Everest (Next-Gen U704)
   years: [2022, 2023, 2024, 2025, 2026]
   platform: U704
-  sample_vin: MNARXXMAWRPM79915
-  description: Next-Gen Ford Everest (U704 / P703, RHD/LHD) HS-CAN & HS2-CAN (500 kbps) As-Built profile built from real BdyCM_decoded.txt and vehicle dumps.
+  sample_vin: MNARXXMAWRSR38573
+  description: "Next-Gen Ford Everest (U704 / FNV2, RHD/LHD) 29-module HS-CAN & HS2-CAN (500 kbps) As-Built profile calibrated from MNARXXMAWRSR38573 Master Backup (1,850 blocks) and cross-evaluated FORScan Plain-English module dumps."
 
 modules:
   - acronym: BCM
@@ -16,85 +16,305 @@ modules:
     part_number: N1WT-14B476-AG
     strategy: N1WT-14C184-AG
     asbuilt_blocks:
+      - block: "726-01-01"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "0201 0100 01"
+        description: "Perimeter Alarm & Security Horn Configuration"
+      - block: "726-01-02"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "0100 0A00 01"
+        description: "Panic Alarm Max Activations (10) & Panic Alarm Mode (Lights & Horn)"
+      - block: "726-02-01"
+        did: 0xDE01
+        data_length: 5
+        default_hex: "0101 0001 00"
+        description: "Keyless Entry & Unlock Configuration"
+      - block: "726-02-02"
+        did: 0xDE01
+        data_length: 5
+        default_hex: "0127 0000 01"
+        description: Panic Alarm Retrigger Time (39 s)
+      - block: "726-04-01"
+        did: 0xDE03
+        data_length: 5
+        default_hex: "0100 2828 00"
+        description: "Battery Technology Type (AGM) & Capacity Configuration"
+      - block: "726-04-02"
+        did: 0xDE03
+        data_length: 5
+        default_hex: "0100 0909 13"
+        description: "BMS Sensor Bus Type (LIN) & Charge Thresholds"
       - block: "726-10-01"
         did: 0xDE09
         data_length: 5
         default_hex: "0201 0000 23"
-        description: TPMS Front Placard Pressure (psi) & Sensor Configuration
+        description: "TPM - Front Placard Pressure (35 psi) & Sensor Configuration"
       - block: "726-10-02"
         did: 0xDE09
         data_length: 5
         default_hex: "2301 0078 00"
-        description: TPMS Rear Placard Pressure (psi) & Auto-Learn
+        description: "TPM - Rear Placard Pressure (35 psi) & Auto Learn"
+      - block: "726-12-01"
+        did: 0xDE0B
+        data_length: 5
+        default_hex: "C100 4D4E 41"
+        description: VIN Characters 01-03 (MNA)
+      - block: "726-12-02"
+        did: 0xDE0B
+        data_length: 5
+        default_hex: "5258 5800 00"
+        description: VIN Characters 04-06 (RXX)
+      - block: "726-13-01"
+        did: 0xDE0C
+        data_length: 5
+        default_hex: "C101 4D41 57"
+        description: VIN Characters 07-09 (MAW)
+      - block: "726-13-02"
+        did: 0xDE0C
+        data_length: 5
+        default_hex: "5253 5200 00"
+        description: VIN Characters 10-12 (RSR)
+      - block: "726-14-01"
+        did: 0xDE0D
+        data_length: 5
+        default_hex: "C102 3338 35"
+        description: VIN Characters 13-15 (385)
+      - block: "726-14-02"
+        did: 0xDE0D
+        data_length: 5
+        default_hex: "3733 0000 00"
+        description: VIN Characters 16-17 (73)
       - block: "726-15-01"
         did: 0xDE0E
         data_length: 5
         default_hex: "C104 0163 09"
-        description: Axle Ratio (3.550) & Tire Circumference High Byte
+        description: "Axle Ratio (3.550 = 0x0163) & Tire Circumference High Byte (0x09)"
       - block: "726-15-02"
         did: 0xDE0E
-        data_length: 3
-        default_hex: "6B19 18"
-        description: Tire Circumference Low Byte (2411 mm) & Drivetrain
+        data_length: 5
+        default_hex: "6B39 1000 00"
+        description: "Tire Circumference Low Byte (2411 mm = 0x096B) & AWD Drivetrain"
+      - block: "726-17-01"
+        did: 0xDE10
+        data_length: 5
+        default_hex: "0000 03E8 00"
+        description: Electrical System Delay Time (1000 ms)
+      - block: "726-17-02"
+        did: 0xDE10
+        data_length: 5
+        default_hex: "0101 0100 01"
+        description: "Power Point & Ignition Shutdown Control"
+      - block: "726-18-01"
+        did: 0xDE11
+        data_length: 5
+        default_hex: "0000 0000 00"
+        description: "Approach Detection (Personal 1-4 & Vehicle)"
+      - block: "726-18-02"
+        did: 0xDE11
+        data_length: 5
+        default_hex: "0101 0101 01"
+        description: "Passive Entry Feature (Personal 1-4 & Vehicle)"
       - block: "726-19-01"
         did: 0xDE12
         data_length: 5
         default_hex: "1414 1414 14"
-        description: Autolamp Delay (Initial / Vehicle / Personal 1-4, seconds)
+        description: "Autolamp Delay (Personal 1-4 & Vehicle, 20 seconds)"
+      - block: "726-19-02"
+        did: 0xDE12
+        data_length: 5
+        default_hex: "0101 0101 01"
+        description: "Autolamp & Rain Sensor Linking"
       - block: "726-20-01"
         did: 0xDE13
         data_length: 5
         default_hex: "0101 0101 01"
-        description: Global Open / Close, Auto Lock & Auto Relock
+        description: Global Close Windows (Initial / Personal 1-4 / Vehicle)
+      - block: "726-20-02"
+        did: 0xDE13
+        data_length: 5
+        default_hex: "0101 0101 01"
+        description: Global Open Windows (Initial / Personal 1-4 / Vehicle)
+      - block: "726-22-01"
+        did: 0xDE15
+        data_length: 5
+        default_hex: "0101 0101 01"
+        description: "Auto Lock (Personal 1-4 & Vehicle)"
+      - block: "726-22-02"
+        did: 0xDE15
+        data_length: 5
+        default_hex: "0101 0101 01"
+        description: "Auto Relock (Personal 1-4 & Vehicle)"
+      - block: "726-24-01"
+        did: 0xDE17
+        data_length: 5
+        default_hex: "0101 0101 01"
+        description: "Audible Mislock Feedback (Personal 1-4 & Vehicle)"
+      - block: "726-24-02"
+        did: 0xDE17
+        data_length: 5
+        default_hex: "0101 0101 01"
+        description: "Audible Lock Feedback (Personal 1-4 & Vehicle)"
       - block: "726-25-01"
         did: 0xDE18
         data_length: 5
-        default_hex: "0101 0101 03"
-        description: Remote Start Duration (Personal 1-4 & Vehicle)
+        default_hex: "0101 0101 02"
+        description: Remote Start Duration (Personal 1-4 = 5 Min, Vehicle = 10 Min)
+      - block: "726-25-02"
+        did: 0xDE18
+        data_length: 5
+        default_hex: "0000 0000 00"
+        description: "Remote Start Climate & Seat Integration"
       - block: "726-27-01"
         did: 0xDE1A
         data_length: 5
-        default_hex: "0001 1402 01"
-        description: Exterior Fog Lamps, Bambi Mode & Cornering Logic
+        default_hex: "0001 1401 01"
+        description: "Front Fog Auto Cancel & Using DRL with Turn Signal (Inhibited)"
+      - block: "726-27-02"
+        did: 0xDE1A
+        data_length: 5
+        default_hex: "0102 0101 01"
+        description: "Cornering Fog Lamp & Exterior Lighting Logic"
+      - block: "726-30-01"
+        did: 0xDE1D
+        data_length: 5
+        default_hex: "0000 0201 00"
+        description: "Global Window Remote Mode & Remote Start Feature Enable"
+      - block: "726-30-02"
+        did: 0xDE1D
+        data_length: 5
+        default_hex: "0000 03E8 00"
+        description: Global Window Press-and-Hold Timing (1000 ms)
       - block: "726-32-01"
         did: 0xDE1F
         data_length: 5
         default_hex: "0000 0000 00"
         description: Police Dark Car / Silent Mode
+      - block: "726-32-02"
+        did: 0xDE1F
+        data_length: 5
+        default_hex: "0000 0000 00"
+        description: Courtesy Lamps Theater Dimming Ramp
+      - block: "726-36-01"
+        did: 0xDE23
+        data_length: 5
+        default_hex: "0000 001B 00"
+        description: "Auto High Beam (AHB) Enable & AHB Fast Increase Step Size (27)"
+      - block: "726-36-02"
+        did: 0xDE23
+        data_length: 5
+        default_hex: "1B00 0900 09"
+        description: "AHB Fast Decrease (27) & Slow Increase/Decrease Step Sizes (9)"
       - block: "726-38-01"
         did: 0xDE25
         data_length: 5
         default_hex: "0164 0A01 00"
-        description: BMS / Auto Stop-Start & Battery Target State of Charge (%)
+        description: "BMS / Auto Stop-Start & Battery Target State of Charge (100%)"
+      - block: "726-38-02"
+        did: 0xDE25
+        data_length: 5
+        default_hex: "0102 0301 01"
+        description: "Exterior DRL & Turn Signal Switchback Configuration"
       - block: "726-39-01"
         did: 0xDE26
         data_length: 5
         default_hex: "0001 0001 00"
-        description: Double Honk On Leaving Cabin & Audible Lock Feedback
+        description: "Headlamp & Exterior Lamp Control"
+      - block: "726-39-02"
+        did: 0xDE26
+        data_length: 5
+        default_hex: "0100 0100 01"
+        description: "Using Rear Fog With Trailer & Front Fog With High Beam (Bambi Mode)"
+      - block: "726-40-01"
+        did: 0xDE27
+        data_length: 5
+        default_hex: "0303 0101 00"
+        description: Headlamp Outage Detection
+      - block: "726-40-02"
+        did: 0xDE27
+        data_length: 5
+        default_hex: "0100 0001 00"
+        description: "Front Bulb Turn Outage & Rear Turn LED Outage Detection"
+      - block: "726-41-01"
+        did: 0xDE28
+        data_length: 5
+        default_hex: "0103 0003 00"
+        description: Low/High Beam Usage Configuration
+      - block: "726-41-02"
+        did: 0xDE28
+        data_length: 5
+        default_hex: "2000 0000 01"
+        description: DRL Include Park Lamps Configuration
+      - block: "726-42-01"
+        did: 0xDE29
+        data_length: 5
+        default_hex: "0303 0101 05"
+        description: "DRL Conditions (Option B) & Brightness"
+      - block: "726-42-02"
+        did: 0xDE29
+        data_length: 5
+        default_hex: "0402 0201 01"
+        description: "Position & Park Lamp Body Configuration"
+      - block: "726-44-01"
+        did: 0xDE2B
+        data_length: 5
+        default_hex: "0000 0000 00"
+        description: Rear Lamp Circuit Configuration
+      - block: "726-44-02"
+        did: 0xDE2B
+        data_length: 5
+        default_hex: "0100 0100 00"
+        description: Rear Bulb Turn Outage Detection
+      - block: "726-62-01"
+        did: 0xDE3D
+        data_length: 5
+        default_hex: "0000 0050 00"
+        description: Keyfob Panic Button Activation Mode
+      - block: "726-62-02"
+        did: 0xDE3D
+        data_length: 5
+        default_hex: "0002 5800 00"
+        description: Power Point Timeout Duration
       - block: "726-63-01"
         did: 0xDE3E
         data_length: 5
         default_hex: "0301 0001 03"
-        description: Auto High Beam (AHB) & Headlamp Control
+        description: "Keyfob & Cabin Exit Chime Logic"
+      - block: "726-63-02"
+        did: 0xDE3E
+        data_length: 5
+        default_hex: "0001 0101 00"
+        description: Double Honk On Leaving Cabin
       - block: "726-68-01"
         did: 0xDE43
         data_length: 5
         default_hex: "0101 0001 00"
-        description: Wireless Accessory Charging Module (WACM) & Power Liftgate
+        description: "Wireless Accessory Charging Module (WACM) & Power Liftgate Control"
+      - block: "726-68-02"
+        did: 0xDE43
+        data_length: 5
+        default_hex: "0100 0100 00"
+        description: "Tailgate Release & Liftgate Trunk Configuration"
       - block: "726-73-01"
         did: 0xDE48
         data_length: 5
-        default_hex: "0101 0000 00"
-        description: Secure Idle & TPMS Temperature Display
+        default_hex: "0100 0000 00"
+        description: "Secure Idle & Handsfree Liftgate Initial Value"
+      - block: "726-73-02"
+        did: 0xDE48
+        data_length: 5
+        default_hex: "0000 0000 00"
+        description: "TPMS & Secondary Security Configuration"
     parameters:
       - id: everest_double_honk
         name: Double Honk On Leaving Cabin
-        category: Chimes & Alerts
-        block: "726-39-01"
+        category: "Chimes & Alerts"
+        block: "726-63-02"
         byte_index: 1
         mask: 0x0F
         risk: low
-        description: Controls whether the horn honks twice when leaving the running Everest with the key fob.
+        description: Controls whether the horn honks twice when leaving the running Everest with the key fob (FNV2 726-63-02).
         options:
           - label: Enabled (Factory)
             value: 0x01
@@ -103,16 +323,44 @@ modules:
       - id: everest_bambi_mode
         name: Using Front Fog With High Beam (Bambi Mode)
         category: Exterior Lighting
-        block: "726-27-01"
-        byte_index: 0
+        block: "726-39-02"
+        byte_index: 1
         mask: 0x0F
         risk: low
-        description: Allows front fog lamps to stay on simultaneously with high beams.
+        description: Allows front fog lamps to remain illuminated simultaneously with high beams (FNV2 726-39-02).
         options:
           - label: Allowed (Factory Everest)
             value: 0x00
           - label: Inhibited
             value: 0x01
+      - id: everest_rear_fog_with_trailer
+        name: Using Rear Fog With Trailer
+        category: Exterior Lighting
+        block: "726-39-02"
+        byte_index: 0
+        mask: 0x0F
+        risk: low
+        description: Controls whether rear fog lamps are inhibited when a trailer is connected.
+        options:
+          - label: Inhibited (Factory)
+            value: 0x01
+          - label: Allowed
+            value: 0x00
+      - id: everest_drl_with_turn_signal
+        name: Using DRL with Turn Signal
+        category: Exterior Lighting
+        block: "726-27-01"
+        byte_index: 3
+        mask: 0x0F
+        risk: low
+        description: Controls C-clamp DRL behavior while a front turn signal is active (evaluated from 79915 Dimmed -> 38573 Inhibited).
+        options:
+          - label: Allowed (Full Brightness)
+            value: 0x00
+          - label: Inhibited / Turn Off DRL (Factory 38573)
+            value: 0x01
+          - label: Dimmed (Factory 79915)
+            value: 0x02
       - id: everest_fog_auto_cancel
         name: Front Fog Auto Cancel
         category: Exterior Lighting
@@ -120,14 +368,111 @@ modules:
         byte_index: 1
         mask: 0x0F
         risk: low
-        description: Resets front fog lamps to off after ignition cycle.
+        description: Resets front fog lamps to off after an ignition cycle.
         options:
           - label: Enabled (Factory)
             value: 0x01
           - label: Disabled (Remember State)
             value: 0x00
+      - id: everest_drl_include_park_lamps
+        name: DRL Include Park Lamps
+        category: Exterior Lighting
+        block: "726-41-02"
+        byte_index: 1
+        mask: 0x0F
+        risk: low
+        description: Illuminates front/rear position park lamps together with Daytime Running Lamps.
+        options:
+          - label: Disabled (Factory)
+            value: 0x00
+          - label: Enabled (Park Lamps with DRL)
+            value: 0x01
+      - id: everest_drl_conditions
+        name: DRL Conditions
+        category: Exterior Lighting
+        block: "726-42-01"
+        byte_index: 0
+        mask: 0x0F
+        risk: low
+        description: Selects Daytime Running Lamp activation logic (Option B standard on AU/AS Everest).
+        options:
+          - label: Disabled
+            value: 0x00
+          - label: Option A (DRL Out of Park)
+            value: 0x02
+          - label: Option B (Factory)
+            value: 0x03
+      - id: everest_front_turn_outage
+        name: Front Bulb Turn Outage
+        category: Exterior Lighting
+        block: "726-40-02"
+        byte_index: 0
+        mask: 0xFF
+        risk: low
+        description: Front turn signal bulb outage hyperflash detection (disable when retrofitting aftermarket LEDs).
+        options:
+          - label: Enabled (Factory)
+            value: 0x01
+          - label: Disabled (No Hyperflash)
+            value: 0x00
+      - id: everest_rear_turn_outage
+        name: Rear Bulb Turn Outage
+        category: Exterior Lighting
+        block: "726-44-02"
+        byte_index: 0
+        mask: 0xFF
+        risk: low
+        description: Rear turn signal bulb outage detection (disable for LED tail lamp/tray conversions).
+        options:
+          - label: Enabled (Factory)
+            value: 0x01
+          - label: Disabled (No Hyperflash)
+            value: 0x00
+      - id: everest_ahb
+        name: Auto High Beam (AHB)
+        category: Exterior Lighting
+        block: "726-36-01"
+        byte_index: 0
+        mask: 0x0F
+        risk: low
+        description: Automatic high-beam dimming via IPMA camera (evaluated from 79915 Enabled -> 38573 Disabled alongside AHB step sizes).
+        options:
+          - label: Disabled (38573 Current)
+            value: 0x00
+          - label: Enabled (79915 Factory)
+            value: 0x01
+      - id: everest_ahb_fast_step
+        name: AHB - Fast Increase Step Size
+        category: Exterior Lighting
+        block: "726-36-01"
+        byte_index: 3
+        mask: 0xFF
+        risk: low
+        description: Auto High Beam fast ramp-up brightness step size (27 = 0x1B in BdyCM dump).
+        options:
+          - label: 16 (Gentler Ramp)
+            value: 0x10
+          - label: 27 (Factory)
+            value: 0x1B
+          - label: 36 (Faster Ramp)
+            value: 0x24
+      - id: everest_ahb_slow_step
+        name: AHB - Slow Increase Step Size
+        category: Exterior Lighting
+        block: "726-36-02"
+        byte_index: 2
+        mask: 0xFF
+        risk: low
+        description: Auto High Beam slow ramp-up brightness step size (9 = 0x09 in BdyCM dump).
+        options:
+          - label: 5 (Slower)
+            value: 0x05
+          - label: 9 (Factory)
+            value: 0x09
+          - label: 15 (Faster)
+            value: 0x0F
       - id: everest_dark_car
-        name: Police Dark Car / Silent Mode
+        name: Police Dark Car Mode
         category: Exterior Lighting
         block: "726-32-01"
         byte_index: 0
@@ -143,11 +488,13 @@ modules:
         name: Autolamp Delay - Vehicle (seconds)
         category: Exterior Lighting
         block: "726-19-01"
-        byte_index: 0
+        byte_index: 4
         mask: 0xFF
         risk: low
-        description: Duration headlamps stay illuminated after shutting off the vehicle.
+        description: Duration headlamps stay illuminated after shutting off the vehicle (20 s = 0x14).
         options:
+          - label: Off (0 seconds)
+            value: 0x00
           - label: 10 seconds
             value: 0x0A
           - label: 20 seconds (Factory)
@@ -157,13 +504,177 @@ modules:
           - label: 120 seconds
             value: 0x78
       - id: everest_global_open_close
-        name: Global Open / Close - Vehicle
+        name: Global Close - Vehicle
         category: Convenience
         block: "726-20-01"
+        byte_index: 4
+        mask: 0x0F
+        risk: low
+        description: Enables remote window close by pressing and holding the key fob lock button.
+        options:
+          - label: Enabled (Factory)
+            value: 0x01
+          - label: Disabled
+            value: 0x00
+      - id: everest_global_open_vehicle
+        name: Global Open - Vehicle
+        category: Convenience
+        block: "726-20-02"
+        byte_index: 4
+        mask: 0x0F
+        risk: low
+        description: Enables remote window open by pressing and holding the key fob unlock button.
+        options:
+          - label: Enabled (Factory)
+            value: 0x01
+          - label: Disabled
+            value: 0x00
+      - id: everest_approach_detection
+        name: Approach Detection - Vehicle
+        category: Convenience
+        block: "726-18-01"
+        byte_index: 4
+        mask: 0x0F
+        risk: low
+        description: Illuminates exterior welcome lighting automatically when approaching with the key fob.
+        options:
+          - label: Disabled (Factory)
+            value: 0x00
+          - label: Enabled
+            value: 0x01
+      - id: everest_passive_entry
+        name: Passive Entry Feature - Vehicle
+        category: "Security & Locks"
+        block: "726-18-02"
+        byte_index: 4
+        mask: 0x0F
+        risk: low
+        description: "Enables touch-capacitive Intelligent Access / KeyFree door handle lock & unlock sensors."
+        options:
+          - label: Enabled (Factory)
+            value: 0x01
+          - label: Disabled
+            value: 0x00
+      - id: everest_auto_lock_vehicle
+        name: Auto Lock - Vehicle
+        category: "Security & Locks"
+        block: "726-22-01"
+        byte_index: 4
+        mask: 0x0F
+        risk: low
+        description: Automatically locks all doors once vehicle speed exceeds 20 km/h.
+        options:
+          - label: Enabled (Factory)
+            value: 0x01
+          - label: Disabled
+            value: 0x00
+      - id: everest_auto_relock_vehicle
+        name: Auto Relock - Vehicle
+        category: "Security & Locks"
+        block: "726-22-02"
+        byte_index: 4
+        mask: 0x0F
+        risk: low
+        description: Automatically relocks doors if unlocked remotely and no door is opened within timeout (45 s).
+        options:
+          - label: Enabled (Factory)
+            value: 0x01
+          - label: Disabled
+            value: 0x00
+      - id: everest_audible_mislock_feedback
+        name: Audible Mislock Feedback - Vehicle
+        category: "Chimes & Alerts"
+        block: "726-24-01"
+        byte_index: 4
+        mask: 0x0F
+        risk: low
+        description: Sounds horn alert if locking fails because a door or liftgate is ajar.
+        options:
+          - label: Enabled (Factory)
+            value: 0x01
+          - label: Disabled (Silent Mislock)
+            value: 0x00
+      - id: everest_audible_lock_feedback
+        name: Audible Lock Feedback - Vehicle
+        category: "Chimes & Alerts"
+        block: "726-24-02"
+        byte_index: 4
+        mask: 0x0F
+        risk: low
+        description: Controls horn chirp confirmation when double-pressing lock on the key fob.
+        options:
+          - label: Enabled (Factory)
+            value: 0x01
+          - label: Disabled (Silent Lock)
+            value: 0x00
+      - id: everest_panic_activate
+        name: Panic Activate (Keyfob Panic Button)
+        category: "Security & Locks"
+        block: "726-62-01"
         byte_index: 0
         mask: 0x0F
         risk: low
-        description: Enables remote window open/close by pressing and holding the key fob buttons.
+        description: Configures key fob panic button behavior (None on AU/AS Everest; 2 clicks reduces accidental triggers).
+        options:
+          - label: None / Disabled (Factory AU/AS)
+            value: 0x00
+          - label: Double Press (2 Clicks)
+            value: 0x01
+          - label: "Single Press & Hold"
+            value: 0x02
+      - id: everest_panic_alarm_mode
+        name: Panic Alarm Mode
+        category: "Security & Locks"
+        block: "726-01-02"
+        byte_index: 3
+        mask: 0x0F
+        risk: low
+        description: Selects whether panic alarm activates both horn and turn lamps or flashing lights only.
+        options:
+          - label: Lights and Horn (Factory)
+            value: 0x00
+          - label: Lights Only (Silent Panic)
+            value: 0x01
+      - id: everest_panic_max_activations
+        name: Panic Alarm Max Activations, count
+        category: "Security & Locks"
+        block: "726-01-02"
+        byte_index: 2
+        mask: 0xFF
+        risk: low
+        description: Maximum number of perimeter/panic alarm cycles per arming event (10 = 0x0A).
+        options:
+          - label: 5 Activations
+            value: 0x05
+          - label: 10 Activations (Factory)
+            value: 0x0A
+          - label: 15 Activations
+            value: 0x0F
+      - id: everest_panic_retrigger_time
+        name: Panic Alarm Retrigger Time, s
+        category: "Security & Locks"
+        block: "726-02-02"
+        byte_index: 1
+        mask: 0xFF
+        risk: low
+        description: Cooldown interval in seconds before a triggered alarm cycle can retrigger (39 s = 0x27).
+        options:
+          - label: 15 seconds
+            value: 0x0F
+          - label: 30 seconds
+            value: 0x1E
+          - label: 39 seconds (Factory)
+            value: 0x27
+          - label: 60 seconds
+            value: 0x3C
+      - id: everest_remote_start_enable
+        name: Remote Start Feature
+        category: Convenience
+        block: "726-30-01"
+        byte_index: 3
+        mask: 0x0F
+        risk: low
+        description: Master enable for key fob and FordPass TCU remote engine start.
         options:
           - label: Enabled (Factory)
             value: 0x01
@@ -176,22 +687,22 @@ modules:
         byte_index: 4
         mask: 0x0F
         risk: low
-        description: Runtime before remote-started engine automatically shuts down.
+        description: Runtime before remote-started engine shuts down (evaluated from 79915 15 Min 0x03 -> 38573 10 Min 0x02).
         options:
           - label: 5 Minutes
             value: 0x01
-          - label: 10 Minutes
+          - label: 10 Minutes (38573 Current)
             value: 0x02
-          - label: 15 Minutes (Factory)
+          - label: 15 Minutes (79915 Factory)
             value: 0x03
       - id: everest_bms_auto_stop_start
         name: BMS / Auto Stop-Start System
-        category: Powertrain & Power
+        category: "Powertrain & Power"
         block: "726-38-01"
         byte_index: 0
         mask: 0x0F
         risk: medium
-        description: Controls the Battery Monitoring System and Auto Stop-Start integration.
+        description: Controls Battery Monitoring System and Auto Stop-Start integration.
         options:
           - label: Enabled (Factory)
             value: 0x01
@@ -199,12 +710,12 @@ modules:
             value: 0x00
       - id: everest_battery_target_soc
         name: Battery Target State of Charge (%)
-        category: Powertrain & Power
+        category: "Powertrain & Power"
         block: "726-38-01"
         byte_index: 1
         mask: 0xFF
         risk: medium
-        description: Target 12V AGM battery charging state of charge maintained by the alternator.
+        description: Target 12V AGM battery charging state of charge maintained by smart alternator (100% = 0x64).
         options:
           - label: 80%
             value: 0x50
@@ -216,15 +727,47 @@ modules:
             value: 0x5F
           - label: 100% (Factory)
             value: 0x64
+      - id: everest_battery_tech_type
+        name: Battery Technology Type
+        category: "Powertrain & Power"
+        block: "726-04-01"
+        byte_index: 0
+        mask: 0xFF
+        risk: medium
+        description: 12V starter battery chemistry profile used by BMS charging curve.
+        options:
+          - label: Flooded Lead-Acid (FLA)
+            value: 0x00
+          - label: AGM - Absorbent Glass Mat (Factory)
+            value: 0x01
+          - label: Enhanced Flooded Battery (EFB)
+            value: 0x02
+      - id: everest_bms_lin_config
+        name: BMS Configuration
+        category: "Powertrain & Power"
+        block: "726-04-02"
+        byte_index: 0
+        mask: 0x0F
+        risk: caution
+        description: Battery Monitoring Sensor communication interface on negative battery terminal.
+        options:
+          - label: Disabled
+            value: 0x00
+          - label: LIN Bus Sensor (Factory)
+            value: 0x01
+          - label: PWM Sensor
+            value: 0x02
       - id: everest_tpms_front_psi
         name: TPM - Placard Pressure Front (psi)
-        category: Tires & TPMS
+        category: "Tires & TPMS"
         block: "726-10-01"
         byte_index: 4
         mask: 0xFF
         risk: low
-        description: Front tire pressure warning threshold (hex value in psi).
+        description: Front tire pressure warning placard threshold in psi (35 psi = 0x23).
         options:
+          - label: 28 psi (Off-Road Air Down)
+            value: 0x1C
           - label: 32 psi
             value: 0x20
           - label: 35 psi (Factory)
@@ -235,34 +778,53 @@ modules:
             value: 0x28
       - id: everest_tpms_rear_psi
         name: TPM - Placard Pressure Rear (psi)
-        category: Tires & TPMS
+        category: "Tires & TPMS"
         block: "726-10-02"
         byte_index: 0
         mask: 0xFF
         risk: low
-        description: Rear tire pressure warning threshold (hex value in psi).
+        description: Rear tire pressure warning placard threshold in psi (35 psi = 0x23).
         options:
+          - label: 28 psi (Off-Road Air Down)
+            value: 0x1C
           - label: 32 psi
             value: 0x20
           - label: 35 psi (Factory)
             value: 0x23
           - label: 38 psi
             value: 0x26
-          - label: 40 psi
-            value: 0x28
-      - id: everest_ahb
-        name: Auto High Beam (AHB)
-        category: Exterior Lighting
-        block: "726-63-01"
+          - label: 42 psi (Heavy Tow)
+            value: 0x2A
+      - id: everest_tpm_auto_learn
+        name: TPM - Auto Learn
+        category: "Tires & TPMS"
+        block: "726-10-02"
         byte_index: 1
         mask: 0x0F
         risk: low
-        description: Automatic high-beam dimming using the IPMA windshield camera.
+        description: Automatically learns replacement 433 MHz TPMS wheel sensors while driving.
         options:
           - label: Enabled (Factory)
             value: 0x01
           - label: Disabled
             value: 0x00
+      - id: everest_tire_circ_low
+        name: Tire Circumference, mm (with 0x09 High Byte)
+        category: "Tires & TPMS"
+        block: "726-15-02"
+        byte_index: 0
+        mask: 0xFF
+        risk: medium
+        description: Rolling tire circumference low byte paired with 726-15-01 byte 4 = 0x09 (0x096B = 2411 mm factory).
+        options:
+          - label: 2363 mm — 255/65R18 (0x093B)
+            value: 0x3B
+          - label: "2411 mm — 255/55R20 & 275/45R21 (Factory 0x096B)"
+            value: 0x6B
+          - label: 2459 mm — 275/55R20 AT (0x099B)
+            value: 0x9B
+          - label: 2511 mm — 285/60R18 / 33-inch AT (0x09CF)
+            value: 0xCF
       - id: everest_wacm
         name: Wireless Accessory Charging Module (WACM)
         category: Convenience
@@ -283,38 +845,38 @@ modules:
         byte_index: 1
         mask: 0x0F
         risk: low
-        description: Enables motorized rear liftgate / hands-free tailgate control (RGTM).
+        description: Enables motorized rear power liftgate (RGTM).
         options:
           - label: Enabled (Factory)
             value: 0x01
           - label: Disabled
             value: 0x00
       - id: everest_secure_idle
-        name: Secure Idle (Police / Shift-Out-of-Park Lock)
-        category: Security & Locks
+        name: Secure Idle (Shift-Out-of-Park Lock)
+        category: "Security & Locks"
         block: "726-73-01"
         byte_index: 0
         mask: 0x0F
         risk: low
-        description: Prevents shifting out of Park when the key fob is not detected inside the cabin.
+        description: Prevents shifting out of Park when the key fob is not detected inside the running cabin.
         options:
           - label: Enabled (Factory)
             value: 0x01
           - label: Disabled
             value: 0x00
-      - id: everest_tpm_temp_display
-        name: TPM - Tire Temperature Display
-        category: Tires & TPMS
+      - id: everest_handsfree_initial
+        name: Handsfree Liftgate Feature - Initial Value
+        category: Convenience
         block: "726-73-01"
         byte_index: 1
         mask: 0x0F
         risk: low
-        description: Enables tire sensor temperature reporting alongside pressure.
+        description: Default state for hands-free kick sensor liftgate trigger (evaluated from 79915 Enabled -> 38573 Disabled).
         options:
-          - label: Enabled (Factory)
-            value: 0x01
-          - label: Disabled
+          - label: Disabled (38573 Current)
             value: 0x00
+          - label: Enabled (79915 Factory)
+            value: 0x01
 
   - acronym: APIM
     name: Accessory Protocol Interface Module (SYNC 4A)
@@ -327,29 +889,137 @@ modules:
       - block: "7D0-01-01"
         did: 0xDE00
         data_length: 5
-        default_hex: "2A2A 0406 00"
-        description: SYNC 4A Home Screen & Climate/Seat Controls
+        default_hex: "0551 2061 FC"
+        description: "SYNC 4A Audio, Climate & Camera-at-Speed Controls"
+      - block: "7D0-01-02"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "A300 D009 39"
+        description: "SYNC 4A Vehicle & Exterior Lighting Menus"
+      - block: "7D0-01-03"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "42CD 218D 20"
+        description: SYNC 4A Configuration (Block 01)
+      - block: "7D0-01-04"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "0C06 DD43 45"
+        description: SYNC 4A Configuration (Block 01)
       - block: "7D0-02-01"
         did: 0xDE01
         data_length: 5
-        default_hex: "4153 0103 C4"
-        description: Region Code (AU/AS) & Boot Animation
+        default_hex: "C533 6A38 07"
+        description: "SYNC 4A Climate Bar Icons & Heated Seat/Wheel Softkeys"
+      - block: "7D0-02-02"
+        did: 0xDE01
+        data_length: 5
+        default_hex: "C213 0098 00"
+        description: SYNC 4A Configuration (Block 02)
+      - block: "7D0-02-03"
+        did: 0xDE01
+        data_length: 5
+        default_hex: "0841 1D10 00"
+        description: SYNC 4A Configuration (Block 02)
+      - block: "7D0-03-01"
+        did: 0xDE02
+        data_length: 5
+        default_hex: "4153 0104 04"
+        description: "Country Code ('AS' = 0x4153) & SYNC 4A Boot Splash Animation"
+      - block: "7D0-03-02"
+        did: 0xDE02
+        data_length: 5
+        default_hex: "1700 382B 01"
+        description: SYNC 4A Configuration (Block 03)
+      - block: "7D0-03-03"
+        did: 0xDE02
+        data_length: 5
+        default_hex: "0000 0000 00"
+        description: SYNC 4A Configuration (Block 03)
+      - block: "7D0-09-01"
+        did: 0xDE08
+        data_length: 5
+        default_hex: "7192 CCAB FB"
+        description: SYNC 4A Vehicle Settings Menus (Auto Relock, Walk-Away Lock)
+      - block: "7D0-09-02"
+        did: 0xDE08
+        data_length: 5
+        default_hex: "B06E 9F00 0D"
+        description: SYNC 4A Configuration (Block 09)
+      - block: "7D0-09-03"
+        did: 0xDE08
+        data_length: 5
+        default_hex: "0408 0404 00"
+        description: SYNC 4A Configuration (Block 09)
+      - block: "7D0-09-04"
+        did: 0xDE08
+        data_length: 5
+        default_hex: "8240 0402 E0"
+        description: SYNC 4A Configuration (Block 09)
+      - block: "7D0-09-05"
+        did: 0xDE08
+        data_length: 5
+        default_hex: "0414 0022 02"
+        description: SYNC 4A Configuration (Block 09)
     parameters:
       - id: everest_apim_splash
         name: SYNC 4A Boot Splash Animation
         category: Infotainment (SYNC 4A)
+        block: "7D0-03-01"
+        byte_index: 2
+        mask: 0xFF
+        risk: low
+        description: "Selects startup splash screen on the 12-inch portrait SYNC 4A display (7D0-03-01 following 'AS' country code 0x4153)."
+        options:
+          - label: Stock Ford Oval (Factory)
+            value: 0x01
+          - label: F-150 Splash
+            value: 0x02
+          - label: Ford Performance / Raptor
+            value: 0x03
+          - label: Ford 75th Anniversary
+            value: 0x24
+      - id: everest_apim_cameras_at_speed
+        name: "Rear & 360 Cameras at Speed"
+        category: Infotainment (SYNC 4A)
+        block: "7D0-01-01"
+        byte_index: 4
+        mask: 0xFF
+        risk: low
+        description: Allows viewing rear and hitch/bed camera feeds on SYNC 4A while driving forward at speed.
+        options:
+          - label: Disabled at Speed (Factory 0xFC)
+            value: 0xFC
+          - label: Enabled at Speed (0xFD)
+            value: 0xFD
+          - label: Enabled + Trailer Reverse Guidance (0xFE)
+            value: 0xFE
+      - id: everest_apim_hsw_icon
+        name: Heated Steering Wheel Softkey on Climate Bar
+        category: Infotainment (SYNC 4A)
         block: "7D0-02-01"
         byte_index: 2
-        mask: 0x0F
+        mask: 0x10
         risk: low
-        description: Selects startup animation on the vertical SYNC 4A touchscreen.
+        description: Displays the Heated Steering Wheel button on the SYNC 4A bottom climate bar.
         options:
-          - label: Ford Oval (Factory)
+          - label: Disabled (Factory)
+            value: 0x00
+          - label: Enabled on Climate Bar
             value: 0x01
-          - label: Ford Performance / Wildtrak
-            value: 0x05
-          - label: Raptor
-            value: 0x0D
+      - id: everest_apim_auto_relock_menu
+        name: Auto Relock Toggle in SYNC 4A Locks Menu
+        category: Infotainment (SYNC 4A)
+        block: "7D0-09-01"
+        byte_index: 1
+        mask: 0x10
+        risk: low
+        description: Exposes the Auto Relock on/off toggle switch inside SYNC 4A Settings > Vehicle > Locks.
+        options:
+          - label: Hidden
+            value: 0x00
+          - label: Visible in SYNC 4A Menu (Factory)
+            value: 0x01
 
   - acronym: IPC
     name: Instrument Panel Cluster
@@ -362,42 +1032,102 @@ modules:
       - block: "720-01-01"
         did: 0xDE00
         data_length: 5
-        default_hex: "2C0B 3064 60"
-        description: Chimes, Door Ajar & Cluster Menus
+        default_hex: "2F4A 3404 70"
+        description: "Seatbelt Minder Chimes, Door Ajar & Cluster Menus"
+      - block: "720-01-02"
+        did: 0xDE00
+        data_length: 3
+        default_hex: "0BAF 92"
+        description: Instrument Cluster Configuration (Block 01)
+      - block: "720-03-01"
+        did: 0xDE02
+        data_length: 5
+        default_hex: "F103 2000 00"
+        description: "Fuel Tank Size (80.0 L = 0x0320) & BLIS Configuration"
+      - block: "720-03-02"
+        did: 0xDE02
+        data_length: 3
+        default_hex: "CCCB 00"
+        description: Instrument Cluster Configuration (Block 03)
+      - block: "720-04-01"
+        did: 0xDE03
+        data_length: 5
+        default_hex: "E787 0084 01"
+        description: Instrument Cluster Configuration (Block 04)
+      - block: "720-04-02"
+        did: 0xDE03
+        data_length: 3
+        default_hex: "4153 8A"
+        description: "Cluster Country Code ('AS' = 0x4153)"
       - block: "720-07-01"
         did: 0xDE06
         data_length: 5
-        default_hex: "8401 8E50 60"
-        description: Off-Road / Digital Temperature Gauges
+        default_hex: "8400 8DFC 0A"
+        description: "AWD Power Distribution Gauge & Digital Temperature Gauges"
+      - block: "720-07-02"
+        did: 0xDE06
+        data_length: 3
+        default_hex: "0B06 48"
+        description: Instrument Cluster Configuration (Block 07)
     parameters:
+      - id: everest_ipc_beltminder
+        name: "Chimes - Driver & Passenger Belt Minder"
+        category: "Chimes & Alerts"
+        block: "720-01-01"
+        byte_index: 3
+        mask: 0x60
+        risk: low
+        description: "Controls persistent front seatbelt reminder chime (0x00 on 38573 matching Driver & Passenger Belt Minder = Disabled in IPC dump)."
+        options:
+          - label: "Driver & Passenger Disabled (38573 Current)"
+            value: 0x00
+          - label: Passenger Only Enabled
+            value: 0x01
+          - label: Driver Only Enabled
+            value: 0x02
+          - label: "Driver & Passenger Enabled (Factory)"
+            value: 0x03
+      - id: everest_ipc_fuel_tank_low
+        name: Fuel Tank Size, liters (with 0x03 High Byte)
+        category: Instrument Cluster
+        block: "720-03-01"
+        byte_index: 2
+        mask: 0xFF
+        risk: medium
+        description: DTE fuel tank volume in 0.1 L units paired with 720-03-01 byte 1 = 0x03 (0x0320 = 80.0 L factory tank).
+        options:
+          - label: 80.0 Liters (Factory 0x0320)
+            value: 0x20
+          - label: 100.0 Liters (0x03E8)
+            value: 0xE8
+      - id: everest_ipc_awd_power_gauge
+        name: Power Distribution (AWD Torque Split) Gauge
+        category: Instrument Cluster
+        block: "720-07-01"
+        byte_index: 2
+        mask: 0xF0
+        risk: low
+        description: Enables real-time front/rear AWD torque distribution screen in cluster MyView.
+        options:
+          - label: Disabled
+            value: 0x00
+          - label: Enabled in MyView (Factory AWD)
+            value: 0x08
       - id: everest_ipc_temps
-        name: Numeric Engine & Trans Temp Readouts
+        name: "Digital Engine & Transmission Temperature Gauge"
         category: Instrument Cluster
         block: "720-07-01"
         byte_index: 2
         mask: 0x0F
         risk: low
-        description: Shows numeric coolant and transmission temperatures on the digital cluster.
+        description: Configures digital engine coolant and 10R80/10R60 transmission temperature display mode.
         options:
-          - label: Factory
+          - label: Config 2 Digital Gauge (Factory 38573)
+            value: 0x0D
+          - label: Standard Bar Gauge (79915)
             value: 0x0E
-          - label: Enabled (Numeric Temps)
+          - label: Numeric Readouts Above Gauges
             value: 0x05
-
-  - acronym: GWM
-    name: Gateway Module A
-    bus: HS-CAN
-    tx_id: 0x716
-    rx_id: 0x71E
-    part_number: N1WT-14F642-AC
-    strategy: N1WT-14G088-AB
-    asbuilt_blocks:
-      - block: "716-01-01"
-        did: 0xDE00
-        data_length: 5
-        default_hex: "0101 0000 00"
-        description: Central Gateway CAN Routing Configuration
-    parameters: []
 
   - acronym: IPMA
     name: Image Processing Module A
@@ -410,8 +1140,362 @@ modules:
       - block: "706-01-01"
         did: 0xDE00
         data_length: 5
-        default_hex: "0905 99A9 69"
-        description: Adaptive Cruise Stop&Go, Lane Centering & Collision Mitigation GEN 2
+        default_hex: "8E38 A011 88"
+        description: "Adaptive Cruise Radar Fusion, Lane Assist & Pre-Collision Assist"
+      - block: "706-01-02"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "3280 0000 00"
+        description: "IPMA ADAS & 360 Camera Configuration (Block 01)"
+      - block: "706-04-01"
+        did: 0xDE03
+        data_length: 5
+        default_hex: "A109 801E 05"
+        description: "Traffic Sign Recognition (SLOIF / Map+Camera Fusion) & Headlamp Type (LED)"
+      - block: "706-04-02"
+        did: 0xDE03
+        data_length: 5
+        default_hex: "8A05 070A 03"
+        description: "IPMA ADAS & 360 Camera Configuration (Block 04)"
+      - block: "706-20-01"
+        did: 0xDE13
+        data_length: 5
+        default_hex: "1012 3604 10"
+        description: "Customer Preferences — Lane Keep, ACC Gap & FCW Sensitivity"
+      - block: "706-20-02"
+        did: 0xDE13
+        data_length: 5
+        default_hex: "1180 0C05 05"
+        description: "IPMA ADAS & 360 Camera Configuration (Block 20)"
+      - block: "706-25-01"
+        did: 0xDE18
+        data_length: 5
+        default_hex: "03B0 03B0 00"
+        description: "Front Left & Right Wheel Arch Heights (944 mm = 0x03B0)"
+      - block: "706-25-02"
+        did: 0xDE18
+        data_length: 5
+        default_hex: "0000 0000 00"
+        description: "IPMA ADAS & 360 Camera Configuration (Block 25)"
+    parameters:
+      - id: everest_ipma_arch_lf_low
+        name: Wheel Arch Height - Left Front, mm (with 0x03 High Byte)
+        category: "ADAS & Cameras"
+        block: "706-25-01"
+        byte_index: 1
+        mask: 0xFF
+        risk: medium
+        description: Left-front wheel arch ride height in mm paired with 0x03 high byte (0x03B0 = 944 mm factory; update before camera calibration after suspension lift).
+        options:
+          - label: 944 mm — Stock Suspension (Factory 0x03B0)
+            value: 0xB0
+          - label: 974 mm — +30 mm Suspension Lift (0x03CE)
+            value: 0xCE
+          - label: 994 mm — +50 mm Suspension Lift (0x03E2)
+            value: 0xE2
+      - id: everest_ipma_arch_rf_low
+        name: Wheel Arch Height - Right Front, mm (with 0x03 High Byte)
+        category: "ADAS & Cameras"
+        block: "706-25-01"
+        byte_index: 3
+        mask: 0xFF
+        risk: medium
+        description: Right-front wheel arch ride height in mm paired with 0x03 high byte (0x03B0 = 944 mm factory).
+        options:
+          - label: 944 mm — Stock Suspension (Factory 0x03B0)
+            value: 0xB0
+          - label: 974 mm — +30 mm Suspension Lift (0x03CE)
+            value: 0xCE
+          - label: 994 mm — +50 mm Suspension Lift (0x03E2)
+            value: 0xE2
+
+  - acronym: DDM
+    name: Driver Door Module
+    bus: HS2-CAN
+    tx_id: 0x740
+    rx_id: 0x748
+    part_number: N1WT-14B531-AD
+    strategy: N1WT-14C064-AD
+    asbuilt_blocks:
+      - block: "740-03-01"
+        did: 0xDE02
+        data_length: 5
+        default_hex: "0010 277F 7F"
+        description: "Driver Door Window One-Touch & Pinch Protection"
+      - block: "740-03-02"
+        did: 0xDE02
+        data_length: 5
+        default_hex: "3C00 0000 80"
+        description: Driver Door Module Configuration (Block 03)
+      - block: "740-03-03"
+        did: 0xDE02
+        data_length: 5
+        default_hex: "0080 0001 05"
+        description: Driver Door Module Configuration (Block 03)
+      - block: "740-03-04"
+        did: 0xDE02
+        data_length: 5
+        default_hex: "0000 0101 01"
+        description: Driver Door Module Configuration (Block 03)
+      - block: "740-03-05"
+        did: 0xDE02
+        data_length: 5
+        default_hex: "0100 0117 70"
+        description: Driver Door Module Configuration (Block 03)
+      - block: "740-03-06"
+        did: 0xDE02
+        data_length: 5
+        default_hex: "03E8 3D32 01"
+        description: Driver Door Module Configuration (Block 03)
+      - block: "740-03-07"
+        did: 0xDE02
+        data_length: 5
+        default_hex: "F401 F401 F4"
+        description: Driver Door Module Configuration (Block 03)
+      - block: "740-03-08"
+        did: 0xDE02
+        data_length: 5
+        default_hex: "01F4 01F4 01"
+        description: Driver Door Module Configuration (Block 03)
+      - block: "740-03-09"
+        did: 0xDE02
+        data_length: 5
+        default_hex: "F401 F401 F4"
+        description: Driver Door Module Configuration (Block 03)
+      - block: "740-03-10"
+        did: 0xDE02
+        data_length: 5
+        default_hex: "01F4 01F4 01"
+        description: Driver Door Module Configuration (Block 03)
+      - block: "740-03-11"
+        did: 0xDE02
+        data_length: 5
+        default_hex: "F401 F401 F4"
+        description: Driver Door Module Configuration (Block 03)
+      - block: "740-03-12"
+        did: 0xDE02
+        data_length: 5
+        default_hex: "01F4 01F4 01"
+        description: Driver Door Module Configuration (Block 03)
+      - block: "740-03-13"
+        did: 0xDE02
+        data_length: 5
+        default_hex: "F401 F440 91"
+        description: Driver Door Module Configuration (Block 03)
+      - block: "740-03-14"
+        did: 0xDE02
+        data_length: 5
+        default_hex: "8D11 4091 8D"
+        description: Driver Door Module Configuration (Block 03)
+      - block: "740-03-15"
+        did: 0xDE02
+        data_length: 5
+        default_hex: "1540 9163 4B"
+        description: Driver Door Module Configuration (Block 03)
+      - block: "740-03-16"
+        did: 0xDE02
+        data_length: 5
+        default_hex: "4091 644B 00"
+        description: Driver Power-Fold Mirror Auto-Fold Mode
+      - block: "740-03-17"
+        did: 0xDE02
+        data_length: 2
+        default_hex: "9163"
+        description: Driver Door Module Configuration (Block 03)
+    parameters:
+      - id: everest_ddm_autofold
+        name: Driver Mirror Auto-Fold Mode
+        category: "Mirrors & Doors"
+        block: "740-03-16"
+        byte_index: 4
+        mask: 0x0F
+        risk: low
+        description: Configures driver power-folding mirror behavior on lock/unlock (FNV2 740-03-16).
+        options:
+          - label: Standard / SYNC Menu Controlled (Factory)
+            value: 0x00
+          - label: Ford Auto-Fold on Lock/Unlock
+            value: 0x01
+
+  - acronym: PDM
+    name: Passenger Door Module
+    bus: HS2-CAN
+    tx_id: 0x741
+    rx_id: 0x749
+    part_number: N1WT-14B533-AD
+    strategy: N1WT-14C064-AD
+    asbuilt_blocks:
+      - block: "741-03-01"
+        did: 0xDE02
+        data_length: 5
+        default_hex: "0010 277F 7F"
+        description: "Passenger Door Window One-Touch & Pinch Protection"
+      - block: "741-03-02"
+        did: 0xDE02
+        data_length: 5
+        default_hex: "3C00 0000 80"
+        description: Passenger Door Module Configuration (Block 03)
+      - block: "741-03-03"
+        did: 0xDE02
+        data_length: 5
+        default_hex: "0080 0001 05"
+        description: Passenger Door Module Configuration (Block 03)
+      - block: "741-03-04"
+        did: 0xDE02
+        data_length: 5
+        default_hex: "0000 0101 00"
+        description: Passenger Door Module Configuration (Block 03)
+      - block: "741-03-05"
+        did: 0xDE02
+        data_length: 5
+        default_hex: "0101 0117 70"
+        description: Passenger Door Module Configuration (Block 03)
+      - block: "741-03-06"
+        did: 0xDE02
+        data_length: 5
+        default_hex: "03E8 3D32 01"
+        description: Passenger Door Module Configuration (Block 03)
+      - block: "741-03-07"
+        did: 0xDE02
+        data_length: 5
+        default_hex: "F401 F401 F4"
+        description: Passenger Door Module Configuration (Block 03)
+      - block: "741-03-08"
+        did: 0xDE02
+        data_length: 5
+        default_hex: "01F4 01F4 01"
+        description: Passenger Door Module Configuration (Block 03)
+      - block: "741-03-09"
+        did: 0xDE02
+        data_length: 5
+        default_hex: "F401 F401 F4"
+        description: Passenger Door Module Configuration (Block 03)
+      - block: "741-03-10"
+        did: 0xDE02
+        data_length: 5
+        default_hex: "01F4 01F4 01"
+        description: Passenger Door Module Configuration (Block 03)
+      - block: "741-03-11"
+        did: 0xDE02
+        data_length: 5
+        default_hex: "F401 F401 F4"
+        description: Passenger Door Module Configuration (Block 03)
+      - block: "741-03-12"
+        did: 0xDE02
+        data_length: 5
+        default_hex: "01F4 01F4 01"
+        description: Passenger Door Module Configuration (Block 03)
+      - block: "741-03-13"
+        did: 0xDE02
+        data_length: 5
+        default_hex: "F401 F440 91"
+        description: Passenger Door Module Configuration (Block 03)
+      - block: "741-03-14"
+        did: 0xDE02
+        data_length: 5
+        default_hex: "6311 4091 64"
+        description: Passenger Door Module Configuration (Block 03)
+      - block: "741-03-15"
+        did: 0xDE02
+        data_length: 5
+        default_hex: "1140 9165 11"
+        description: Passenger Door Module Configuration (Block 03)
+      - block: "741-03-16"
+        did: 0xDE02
+        data_length: 5
+        default_hex: "4091 6611 00"
+        description: Passenger Power-Fold Mirror Auto-Fold Mode
+      - block: "741-03-17"
+        did: 0xDE02
+        data_length: 3
+        default_hex: "C208 00"
+        description: Passenger Door Module Configuration (Block 03)
+    parameters:
+      - id: everest_pdm_autofold
+        name: Passenger Mirror Auto-Fold Mode
+        category: "Mirrors & Doors"
+        block: "741-03-16"
+        byte_index: 4
+        mask: 0x0F
+        risk: low
+        description: Configures passenger power-folding mirror behavior on lock/unlock (FNV2 741-03-16).
+        options:
+          - label: Standard / SYNC Menu Controlled (Factory)
+            value: 0x00
+          - label: Ford Auto-Fold on Lock/Unlock
+            value: 0x01
+
+  - acronym: SCCM
+    name: Steering Column Control Module
+    bus: HS2-CAN
+    tx_id: 0x724
+    rx_id: 0x72C
+    part_number: N1WT-3F880-AC
+    strategy: N1WT-14C579-AC
+    asbuilt_blocks:
+      - block: "724-01-01"
+        did: 0xDE00
+        data_length: 4
+        default_hex: "8000 0C46"
+        description: "Turn Signal Tap-to-Pass Flash Count & Stalk Logic"
+      - block: "724-02-01"
+        did: 0xDE01
+        data_length: 4
+        default_hex: "6E06 4CC9"
+        description: "Steering Wheel Switch Pack & Wiper Stalk Mapping"
+      - block: "724-03-01"
+        did: 0xDE02
+        data_length: 4
+        default_hex: "0401 0000"
+        description: "Clockspring & Heated Wheel Configuration"
+    parameters:
+      - id: everest_sccm_turn_flashes
+        name: Lane-Change Turn Signal Flash Count
+        category: Exterior Lighting
+        block: "724-01-01"
+        byte_index: 2
+        mask: 0x1C
+        risk: low
+        description: Number of turn signal blinks on a momentary lane-change tap of the indicator stalk (0x0C >> 2 = 3 flashes factory).
+        options:
+          - label: 1 Flash
+            value: 0x01
+          - label: 2 Flashes
+            value: 0x02
+          - label: 3 Flashes (Factory)
+            value: 0x03
+          - label: 4 Flashes
+            value: 0x04
+          - label: 5 Flashes
+            value: 0x05
+          - label: 6 Flashes
+            value: 0x06
+          - label: 7 Flashes
+            value: 0x07
+
+  - acronym: GWM
+    name: Gateway Module A
+    bus: HS-CAN
+    tx_id: 0x716
+    rx_id: 0x71E
+    part_number: N1WT-14F642-AC
+    strategy: N1WT-14G088-AB
+    asbuilt_blocks:
+      - block: "716-01-01"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "0294 0000 00"
+        description: Central Gateway CAN Routing Configuration
+      - block: "716-01-02"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "0056 9903 00"
+        description: GWM Routing (Block 01)
+      - block: "716-01-03"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "0001 0000 00"
+        description: GWM Routing (Block 01)
     parameters: []
 
   - acronym: AWD
@@ -426,12 +1510,72 @@ modules:
         did: 0xDEA1
         data_length: 5
         default_hex: "0000 0000 00"
-        description: Full-Time 4A / AWD Transfer Case Configuration
+        description: Full-Time 4A / EMTC Transfer Case Configuration
+      - block: "703-162-02"
+        did: 0xDEA1
+        data_length: 5
+        default_hex: "0000 0000 00"
+        description: AWD Calibration (Block 162)
+      - block: "703-162-03"
+        did: 0xDEA1
+        data_length: 5
+        default_hex: "0000 0000 00"
+        description: AWD Calibration (Block 162)
+      - block: "703-162-04"
+        did: 0xDEA1
+        data_length: 5
+        default_hex: "0000 0000 00"
+        description: AWD Calibration (Block 162)
+      - block: "703-162-05"
+        did: 0xDEA1
+        data_length: 5
+        default_hex: "0000 0000 00"
+        description: AWD Calibration (Block 162)
+      - block: "703-162-06"
+        did: 0xDEA1
+        data_length: 5
+        default_hex: "0000 0000 00"
+        description: AWD Calibration (Block 162)
+      - block: "703-162-07"
+        did: 0xDEA1
+        data_length: 2
+        default_hex: "0000"
+        description: AWD Calibration (Block 162)
       - block: "703-163-01"
         did: 0xDEA2
         data_length: 5
         default_hex: "3100 0000 00"
-        description: AWD Calibration Block
+        description: AWD Clutch Torque Calibration Block
+      - block: "703-163-02"
+        did: 0xDEA2
+        data_length: 5
+        default_hex: "0000 0000 00"
+        description: AWD Calibration (Block 163)
+      - block: "703-163-03"
+        did: 0xDEA2
+        data_length: 5
+        default_hex: "0000 0004 04"
+        description: AWD Calibration (Block 163)
+      - block: "703-163-04"
+        did: 0xDEA2
+        data_length: 5
+        default_hex: "0000 0000 00"
+        description: AWD Calibration (Block 163)
+      - block: "703-163-05"
+        did: 0xDEA2
+        data_length: 5
+        default_hex: "0000 0000 00"
+        description: AWD Calibration (Block 163)
+      - block: "703-163-06"
+        did: 0xDEA2
+        data_length: 5
+        default_hex: "0000 0000 00"
+        description: AWD Calibration (Block 163)
+      - block: "703-163-07"
+        did: 0xDEA2
+        data_length: 2
+        default_hex: "0000"
+        description: AWD Calibration (Block 163)
     parameters: []
 
   - acronym: BCMC
@@ -445,8 +1589,58 @@ modules:
       - block: "6F0-01-01"
         did: 0xDE00
         data_length: 5
-        default_hex: "0000 0000 00"
-        description: Auxiliary Power Distribution & Upfitter Relay Module
+        default_hex: "093C 9502 94"
+        description: "Under-Hood Power Distribution & Auxiliary Relay Configuration"
+      - block: "6F0-01-02"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "00E0 0104 B0"
+        description: BCMC Power Distribution (Block 01)
+      - block: "6F0-01-03"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "03C0 3C02 26"
+        description: BCMC Power Distribution (Block 01)
+      - block: "6F0-01-04"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "002F 1E01 F4"
+        description: BCMC Power Distribution (Block 01)
+      - block: "6F0-01-05"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "1308 1388 03"
+        description: BCMC Power Distribution (Block 01)
+      - block: "6F0-01-06"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "E813 8800 00"
+        description: BCMC Power Distribution (Block 01)
+      - block: "6F0-01-07"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "02D0 0BB8 03"
+        description: BCMC Power Distribution (Block 01)
+      - block: "6F0-01-08"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "E813 8801 F4"
+        description: BCMC Power Distribution (Block 01)
+      - block: "6F0-01-09"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "1388 03E8 03"
+        description: BCMC Power Distribution (Block 01)
+      - block: "6F0-01-10"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "E800 0000 00"
+        description: BCMC Power Distribution (Block 01)
+      - block: "6F0-01-11"
+        did: 0xDE00
+        data_length: 1
+        default_hex: "00"
+        description: BCMC Power Distribution (Block 01)
     parameters: []
 
   - acronym: ABS
@@ -461,7 +1655,52 @@ modules:
         did: 0xDE00
         data_length: 5
         default_hex: "4D4E 4152 58"
-        description: ABS / Electric Parking Brake & Terrain Management
+        description: ABS VIN Identification Block
+      - block: "760-01-02"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "584D 4157 52"
+        description: ABS Configuration (Block 01)
+      - block: "760-01-03"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "5352 3338 35"
+        description: ABS Configuration (Block 01)
+      - block: "760-01-04"
+        did: 0xDE00
+        data_length: 2
+        default_hex: "3733"
+        description: ABS Configuration (Block 01)
+      - block: "760-04-01"
+        did: 0xDE03
+        data_length: 5
+        default_hex: "0000 0102 01"
+        description: "Electric Parking Brake, Auto-Hold & Terrain Brake Control"
+      - block: "760-04-02"
+        did: 0xDE03
+        data_length: 5
+        default_hex: "0100 0100 00"
+        description: ABS Configuration (Block 04)
+      - block: "760-04-03"
+        did: 0xDE03
+        data_length: 5
+        default_hex: "0000 0003 EB"
+        description: ABS Configuration (Block 04)
+      - block: "760-04-04"
+        did: 0xDE03
+        data_length: 5
+        default_hex: "0000 0100 00"
+        description: ABS Configuration (Block 04)
+      - block: "760-04-05"
+        did: 0xDE03
+        data_length: 5
+        default_hex: "0001 0000 00"
+        description: ABS Configuration (Block 04)
+      - block: "760-04-06"
+        did: 0xDE03
+        data_length: 3
+        default_hex: "0000 00"
+        description: ABS Configuration (Block 04)
     parameters: []
 
   - acronym: PSCM
@@ -475,8 +1714,283 @@ modules:
       - block: "730-01-01"
         did: 0xDE00
         data_length: 5
-        default_hex: "0100 0001 00"
-        description: EPAS Steering Assist & Lane Keeping Torque
+        default_hex: "FF03 0100 02"
+        description: "EPAS Pull-Drift Compensation, Lane Centering & Trailer Aid Torque"
+      - block: "730-01-02"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "0002 0001 00"
+        description: PSCM EPAS Configuration (Block 01)
+      - block: "730-01-03"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "0000 0000 00"
+        description: PSCM EPAS Configuration (Block 01)
+      - block: "730-01-04"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "0000 0000 00"
+        description: PSCM EPAS Configuration (Block 01)
+      - block: "730-01-05"
+        did: 0xDE00
+        data_length: 4
+        default_hex: "0000 0000"
+        description: PSCM EPAS Configuration (Block 01)
+    parameters: []
+
+  - acronym: PCM
+    name: Powertrain Control Module
+    bus: HS-CAN
+    tx_id: 0x7E0
+    rx_id: 0x7E8
+    part_number: N1WT-12A650-CA
+    strategy: N1WT-14C204-CA
+    asbuilt_blocks:
+      - block: "7E0-01-01"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "0000 0000 00"
+        description: Engine Powertrain Calibration Block 1
+      - block: "7E0-01-02"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "0000 0000 00"
+        description: PCM Calibration (Block 01)
+      - block: "7E0-01-03"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "0000 0000 00"
+        description: PCM Calibration (Block 01)
+      - block: "7E0-01-04"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "0003 2B00 FE"
+        description: PCM Calibration (Block 01)
+      - block: "7E0-01-05"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "0000 0000 00"
+        description: PCM Calibration (Block 01)
+      - block: "7E0-01-06"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "0000 0000 00"
+        description: PCM Calibration (Block 01)
+      - block: "7E0-01-07"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "0000 0000 00"
+        description: PCM Calibration (Block 01)
+      - block: "7E0-01-08"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "0000 0000 02"
+        description: PCM Calibration (Block 01)
+      - block: "7E0-01-09"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "0300 0000 00"
+        description: PCM Calibration (Block 01)
+      - block: "7E0-01-10"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "0000 0302 01"
+        description: PCM Calibration (Block 01)
+    parameters: []
+
+  - acronym: TCM
+    name: Transmission Control Module
+    bus: HS-CAN
+    tx_id: 0x7E1
+    rx_id: 0x7E9
+    part_number: N1WT-7Z369-AB
+    strategy: N1WT-7J104-AB
+    asbuilt_blocks:
+      - block: "7E1-162-01"
+        did: 0xDEA1
+        data_length: 5
+        default_hex: "0000 0000 00"
+        description: 10R80 / 10R60 Shift Strategy Block 162
+      - block: "7E1-162-02"
+        did: 0xDEA1
+        data_length: 5
+        default_hex: "0000 0010 00"
+        description: TCM Calibration (Block 162)
+      - block: "7E1-162-03"
+        did: 0xDEA1
+        data_length: 5
+        default_hex: "0000 0000 00"
+        description: TCM Calibration (Block 162)
+      - block: "7E1-162-04"
+        did: 0xDEA1
+        data_length: 5
+        default_hex: "0000 0000 00"
+        description: TCM Calibration (Block 162)
+      - block: "7E1-162-05"
+        did: 0xDEA1
+        data_length: 5
+        default_hex: "0000 0000 00"
+        description: TCM Calibration (Block 162)
+      - block: "7E1-162-06"
+        did: 0xDEA1
+        data_length: 5
+        default_hex: "0000 0000 00"
+        description: TCM Calibration (Block 162)
+      - block: "7E1-162-07"
+        did: 0xDEA1
+        data_length: 2
+        default_hex: "0000"
+        description: TCM Calibration (Block 162)
+      - block: "7E1-163-01"
+        did: 0xDEA2
+        data_length: 5
+        default_hex: "3100 0000 00"
+        description: "Transmission Solenoid & Shift-By-Wire Block 163"
+      - block: "7E1-163-02"
+        did: 0xDEA2
+        data_length: 5
+        default_hex: "0000 00B4 FD"
+        description: TCM Calibration (Block 163)
+      - block: "7E1-163-03"
+        did: 0xDEA2
+        data_length: 5
+        default_hex: "0000 0104 04"
+        description: TCM Calibration (Block 163)
+      - block: "7E1-163-04"
+        did: 0xDEA2
+        data_length: 5
+        default_hex: "0000 0100 00"
+        description: TCM Calibration (Block 163)
+      - block: "7E1-163-05"
+        did: 0xDEA2
+        data_length: 5
+        default_hex: "0000 0000 00"
+        description: TCM Calibration (Block 163)
+      - block: "7E1-163-06"
+        did: 0xDEA2
+        data_length: 5
+        default_hex: "0000 0000 00"
+        description: TCM Calibration (Block 163)
+      - block: "7E1-163-07"
+        did: 0xDEA2
+        data_length: 2
+        default_hex: "0000"
+        description: TCM Calibration (Block 163)
+    parameters: []
+
+  - acronym: RDTCM
+    name: Reductant Control Module
+    bus: HS-CAN
+    tx_id: 0x7E6
+    rx_id: 0x7EE
+    part_number: N1WT-5J229-AB
+    strategy: N1WT-14C442-AB
+    asbuilt_blocks:
+      - block: "7E6-02-01"
+        did: 0xDE01
+        data_length: 5
+        default_hex: "0A30 BFA8 FD"
+        description: "AdBlue / DEF Dosing & Tank Heater Configuration"
+      - block: "7E6-02-02"
+        did: 0xDE01
+        data_length: 5
+        default_hex: "563C 0E01 00"
+        description: RdtCM DEF Configuration (Block 02)
+      - block: "7E6-02-03"
+        did: 0xDE01
+        data_length: 1
+        default_hex: "00"
+        description: RdtCM DEF Configuration (Block 02)
+    parameters: []
+
+  - acronym: CCM
+    name: Cruise Control Module
+    bus: HS-CAN
+    tx_id: 0x764
+    rx_id: 0x76C
+    part_number: N1WT-9G768-AC
+    strategy: N1WT-14D049-AC
+    asbuilt_blocks:
+      - block: "764-01-01"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "4D4E 4152 58"
+        description: Front Millimeter-Wave Radar VIN Block
+      - block: "764-01-02"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "584D 4157 52"
+        description: CCM Radar Configuration (Block 01)
+      - block: "764-01-03"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "5352 3338 35"
+        description: CCM Radar Configuration (Block 01)
+      - block: "764-01-04"
+        did: 0xDE00
+        data_length: 2
+        default_hex: "3733"
+        description: CCM Radar Configuration (Block 01)
+    parameters: []
+
+  - acronym: SODL
+    name: Side Obstacle Detection Control Module Left
+    bus: HS-CAN
+    tx_id: 0x7C4
+    rx_id: 0x7CC
+    part_number: N1WT-14C689-AC
+    strategy: N1WT-14D368-AC
+    asbuilt_blocks:
+      - block: "7C4-01-01"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "4D4E 4152 58"
+        description: "Left BLIS & Trailer Blind-Spot Radar VIN Block"
+      - block: "7C4-01-02"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "584D 4157 52"
+        description: SODL BLIS Radar (Block 01)
+      - block: "7C4-01-03"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "5352 3338 35"
+        description: SODL BLIS Radar (Block 01)
+      - block: "7C4-01-04"
+        did: 0xDE00
+        data_length: 2
+        default_hex: "3733"
+        description: SODL BLIS Radar (Block 01)
+    parameters: []
+
+  - acronym: SODR
+    name: Side Obstacle Detection Control Module Right
+    bus: HS-CAN
+    tx_id: 0x7C6
+    rx_id: 0x7CE
+    part_number: N1WT-14F152-AC
+    strategy: N1WT-14D369-AC
+    asbuilt_blocks:
+      - block: "7C6-01-01"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "4D4E 4152 58"
+        description: "Right BLIS & Cross-Traffic Alert Radar VIN Block"
+      - block: "7C6-01-02"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "584D 4157 52"
+        description: SODR BLIS Radar (Block 01)
+      - block: "7C6-01-03"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "5352 3338 35"
+        description: SODR BLIS Radar (Block 01)
+      - block: "7C6-01-04"
+        did: 0xDE00
+        data_length: 2
+        default_hex: "3733"
+        description: SODR BLIS Radar (Block 01)
     parameters: []
 
   - acronym: RCM
@@ -487,61 +2001,41 @@ modules:
     part_number: N1WT-14B321-AE
     strategy: N1WT-14C028-AE
     asbuilt_blocks:
+      - block: "737-01-01"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "4D4E 4152 58"
+        description: RCM Restraints VIN Verification Block
+      - block: "737-01-02"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "584D 4157 52"
+        description: RCM Restraints Configuration (Block 01)
+      - block: "737-01-03"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "5352 3338 35"
+        description: RCM Restraints Configuration (Block 01)
+      - block: "737-01-04"
+        did: 0xDE00
+        data_length: 2
+        default_hex: "3733"
+        description: RCM Restraints Configuration (Block 01)
       - block: "737-02-01"
         did: 0xDE01
         data_length: 5
         default_hex: "C7EA E535 F0"
-        description: Airbag, Pretensioner & Seatbelt Sensor Configuration
+        description: "Airbag, Pretensioner & 3-Row Seatbelt Sensor Configuration"
       - block: "737-02-02"
         did: 0xDE01
         data_length: 5
         default_hex: "3EE2 8904 00"
-        description: Curtain Airbags & RHD Restraints Configuration
-    parameters: []
-
-  - acronym: DDM
-    name: Driver Door Module
-    bus: HS2-CAN
-    tx_id: 0x740
-    rx_id: 0x748
-    part_number: N1WT-14B531-AD
-    strategy: N1WT-14C064-AD
-    asbuilt_blocks:
-      - block: "740-03-01"
-        did: 0xDE02
+        description: "Curtain Airbags & RHD Restraints Configuration"
+      - block: "737-02-03"
+        did: 0xDE01
         data_length: 2
-        default_hex: "8000"
-        description: Driver Power-Fold Mirror Auto-Fold Logic
-    parameters:
-      - id: everest_ddm_autofold
-        name: Driver Mirror Auto-Fold on Lock
-        category: Mirrors & Doors
-        block: "740-03-01"
-        byte_index: 0
-        mask: 0xF0
-        risk: low
-        description: Automatically folds side mirrors when locking the Everest.
-        options:
-          - label: Disabled (Factory)
-            value: 0x08
-          - label: Standard Auto-Fold
-            value: 0x0A
-          - label: Lincoln Style (Unfold on Door Close)
-            value: 0x0C
-
-  - acronym: PDM
-    name: Passenger Door Module
-    bus: HS2-CAN
-    tx_id: 0x741
-    rx_id: 0x749
-    part_number: N1WT-14B533-AD
-    strategy: N1WT-14C064-AD
-    asbuilt_blocks:
-      - block: "741-03-01"
-        did: 0xDE02
-        data_length: 2
-        default_hex: "8000"
-        description: Passenger Power-Fold Mirror Auto-Fold Logic
+        default_hex: "0000"
+        description: RCM Restraints Configuration (Block 02)
     parameters: []
 
   - acronym: ACM
@@ -555,8 +2049,68 @@ modules:
       - block: "727-01-01"
         did: 0xDE00
         data_length: 5
-        default_hex: "1801 3808 00"
-        description: Audio Output EQ & Active Noise Control
+        default_hex: "AC2B 28F2 00"
+        description: "Speaker Output, B&O Amplifier & Chime Routing"
+      - block: "727-01-02"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "0B01 0000 00"
+        description: ACM Audio Configuration (Block 01)
+      - block: "727-01-03"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "0000 0000 70"
+        description: ACM Audio Configuration (Block 01)
+      - block: "727-01-04"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "0000 0000 00"
+        description: ACM Audio Configuration (Block 01)
+      - block: "727-01-05"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "0000 0000 00"
+        description: ACM Audio Configuration (Block 01)
+      - block: "727-04-01"
+        did: 0xDE03
+        data_length: 5
+        default_hex: "0400 0000 41"
+        description: "DAB/RDS Tuner Region ('AS' = 0x4153) & EQ Profile"
+      - block: "727-04-02"
+        did: 0xDE03
+        data_length: 5
+        default_hex: "5300 0000 00"
+        description: ACM Audio Configuration (Block 04)
+      - block: "727-04-03"
+        did: 0xDE03
+        data_length: 5
+        default_hex: "0000 0000 00"
+        description: ACM Audio Configuration (Block 04)
+      - block: "727-04-04"
+        did: 0xDE03
+        data_length: 5
+        default_hex: "0000 0000 00"
+        description: ACM Audio Configuration (Block 04)
+      - block: "727-04-05"
+        did: 0xDE03
+        data_length: 5
+        default_hex: "0000 0000 00"
+        description: ACM Audio Configuration (Block 04)
+      - block: "727-04-06"
+        did: 0xDE03
+        data_length: 5
+        default_hex: "0000 0000 00"
+        description: ACM Audio Configuration (Block 04)
+      - block: "727-04-07"
+        did: 0xDE03
+        data_length: 5
+        default_hex: "0000 0000 00"
+        description: ACM Audio Configuration (Block 04)
+      - block: "727-04-08"
+        did: 0xDE03
+        data_length: 3
+        default_hex: "0000 00"
+        description: ACM Audio Configuration (Block 04)
     parameters: []
 
   - acronym: HVAC
@@ -570,8 +2124,68 @@ modules:
       - block: "733-01-01"
         did: 0xDE00
         data_length: 5
-        default_hex: "0001 0000 00"
-        description: Dual-Zone & Rear HVAC Climate Control
+        default_hex: "D200 0088 00"
+        description: "Dual-Zone Front & Rear Auxiliary Climate Configuration"
+      - block: "733-01-02"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "028B 808A 80"
+        description: HVAC Configuration (Block 01)
+      - block: "733-01-03"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "0000 F080 A0"
+        description: HVAC Configuration (Block 01)
+      - block: "733-01-04"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "C050 00F4 C0"
+        description: HVAC Configuration (Block 01)
+      - block: "733-01-05"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "205A 8256 30"
+        description: HVAC Configuration (Block 01)
+      - block: "733-01-06"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "8256 3000 80"
+        description: HVAC Configuration (Block 01)
+      - block: "733-01-07"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "4A43 871B 00"
+        description: HVAC Configuration (Block 01)
+      - block: "733-01-08"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "0500 0000 00"
+        description: HVAC Configuration (Block 01)
+      - block: "733-01-09"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "0000 0000 00"
+        description: HVAC Configuration (Block 01)
+      - block: "733-01-10"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "0000 0000 00"
+        description: HVAC Configuration (Block 01)
+      - block: "733-01-11"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "0000 0000 00"
+        description: HVAC Configuration (Block 01)
+      - block: "733-01-12"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "0000 0000 00"
+        description: HVAC Configuration (Block 01)
+      - block: "733-01-13"
+        did: 0xDE00
+        data_length: 4
+        default_hex: "0000 0000"
+        description: HVAC Configuration (Block 01)
     parameters: []
 
   - acronym: RGTM
@@ -585,6 +2199,206 @@ modules:
       - block: "775-01-01"
         did: 0xDE00
         data_length: 5
-        default_hex: "0100 0000 00"
-        description: Power Liftgate / Hands-Free Kick Sensor
+        default_hex: "F6A0 0000 00"
+        description: "Power Liftgate Motor & Anti-Pinch Calibration"
+      - block: "775-01-02"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "0000 0000 00"
+        description: RGTM Liftgate (Block 01)
+      - block: "775-01-03"
+        did: 0xDE00
+        data_length: 2
+        default_hex: "0000"
+        description: RGTM Liftgate (Block 01)
+      - block: "775-02-01"
+        did: 0xDE01
+        data_length: 5
+        default_hex: "0064 0000 00"
+        description: RGTM Liftgate (Block 02)
+      - block: "775-02-02"
+        did: 0xDE01
+        data_length: 5
+        default_hex: "0000 0000 00"
+        description: RGTM Liftgate (Block 02)
+      - block: "775-02-03"
+        did: 0xDE01
+        data_length: 2
+        default_hex: "0000"
+        description: RGTM Liftgate (Block 02)
+    parameters: []
+
+  - acronym: WACM
+    name: Wireless Accessory Charging Module
+    bus: HS2-CAN
+    tx_id: 0x725
+    rx_id: 0x72D
+    part_number: N1WT-19J235-AB
+    strategy: N1WT-14G620-AB
+    asbuilt_blocks:
+      - block: "725-01-01"
+        did: 0xDE00
+        data_length: 2
+        default_hex: "1507"
+        description: "Qi Wireless Charger Coil & Foreign Object Detection"
+      - block: "725-02-01"
+        did: 0xDE01
+        data_length: 4
+        default_hex: "00F8 0200"
+        description: WACM Qi Charger (Block 02)
+    parameters: []
+
+  - acronym: DSM
+    name: Driver Seat Module
+    bus: HS2-CAN
+    tx_id: 0x744
+    rx_id: 0x74C
+    part_number: N1WT-14C708-AC
+    strategy: N1WT-14C068-AC
+    asbuilt_blocks:
+      - block: "744-01-01"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "C000 0140 99"
+        description: "10-Way Power Memory Seat & Easy Entry/Exit Travel"
+      - block: "744-01-02"
+        did: 0xDE00
+        data_length: 4
+        default_hex: "9920 0BB8"
+        description: DSM Memory Seat (Block 01)
+      - block: "744-02-01"
+        did: 0xDE01
+        data_length: 5
+        default_hex: "000A C00A 80"
+        description: DSM Memory Seat (Block 02)
+    parameters: []
+
+  - acronym: RTM
+    name: Radio Transceiver Module
+    bus: HS2-CAN
+    tx_id: 0x751
+    rx_id: 0x759
+    part_number: N1WT-15K602-AB
+    strategy: N1WT-14G090-AB
+    asbuilt_blocks:
+      - block: "751-01-01"
+        did: 0xDE00
+        data_length: 3
+        default_hex: "01F0 80"
+        description: "433 MHz Keyfob RKE & TPMS RF Receiver"
+      - block: "751-06-01"
+        did: 0xDE05
+        data_length: 3
+        default_hex: "4B41 58"
+        description: RTM RF Receiver (Block 06)
+    parameters: []
+
+  - acronym: TCU
+    name: Telematic Control Unit Module
+    bus: HS2-CAN
+    tx_id: 0x754
+    rx_id: 0x75C
+    part_number: NU5T-14G087-CE
+    strategy: NU5T-14G139-CE
+    asbuilt_blocks:
+      - block: "754-01-01"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "1004 0000 00"
+        description: "FordPass 4G LTE Modem & Connected Vehicle Telemetry"
+      - block: "754-02-01"
+        did: 0xDE01
+        data_length: 5
+        default_hex: "2C00 0000 10"
+        description: TCU FordPass Modem (Block 02)
+    parameters: []
+
+  - acronym: TRM
+    name: Trailer Module
+    bus: HS2-CAN
+    tx_id: 0x791
+    rx_id: 0x799
+    part_number: N1WT-19H332-AC
+    strategy: N1WT-14C280-AC
+    asbuilt_blocks:
+      - block: "791-01-01"
+        did: 0xDE00
+        data_length: 5
+        default_hex: "1310 1331 00"
+        description: "7-Pin/12-Pin Trailer Tow Lighting & Brake Controller"
+      - block: "791-01-02"
+        did: 0xDE00
+        data_length: 3
+        default_hex: "1010 5F"
+        description: TRM Trailer Tow (Block 01)
+      - block: "791-03-01"
+        did: 0xDE02
+        data_length: 5
+        default_hex: "870D 0001 01"
+        description: TRM Trailer Tow (Block 03)
+      - block: "791-03-02"
+        did: 0xDE02
+        data_length: 2
+        default_hex: "0066"
+        description: TRM Trailer Tow (Block 03)
+    parameters: []
+
+  - acronym: ATCM
+    name: All-Terrain Control Module
+    bus: HS2-CAN
+    tx_id: 0x792
+    rx_id: 0x79A
+    part_number: N1WT-14B596-AB
+    strategy: N1WT-14G030-AB
+    asbuilt_blocks:
+      - block: "792-01-01"
+        did: 0xDE00
+        data_length: 4
+        default_hex: "0000 0000"
+        description: "Drive Modes Rotary Dial, 4A/4H/4L & Rear Diff Lock"
+      - block: "792-02-01"
+        did: 0xDE01
+        data_length: 4
+        default_hex: "0000 0001"
+        description: ATCM Terrain Modes (Block 02)
+      - block: "792-03-01"
+        did: 0xDE02
+        data_length: 4
+        default_hex: "0000 0001"
+        description: ATCM Terrain Modes (Block 03)
+    parameters: []
+
+  - acronym: FCIM
+    name: Front Controls Interface Module
+    bus: HS2-CAN
+    tx_id: 0x7A7
+    rx_id: 0x7AF
+    part_number: N1WT-18E245-AC
+    strategy: N1WT-14G121-AC
+    asbuilt_blocks:
+      - block: "7A7-01-01"
+        did: 0xDE00
+        data_length: 1
+        default_hex: "00"
+        description: "Center Stack Physical Climate & Hazard Switch Bezels"
+      - block: "7A7-02-01"
+        did: 0xDE01
+        data_length: 5
+        default_hex: "4D4E 4152 58"
+        description: FCIM Bezels (Block 02)
+      - block: "7A7-02-02"
+        did: 0xDE01
+        data_length: 5
+        default_hex: "584D 4157 52"
+        description: FCIM Bezels (Block 02)
+      - block: "7A7-02-03"
+        did: 0xDE01
+        data_length: 5
+        default_hex: "5352 3338 35"
+        description: FCIM Bezels (Block 02)
+      - block: "7A7-02-04"
+        did: 0xDE01
+        data_length: 2
+        default_hex: "3733"
+        description: FCIM Bezels (Block 02)
     parameters: []
