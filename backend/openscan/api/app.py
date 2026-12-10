@@ -35,9 +35,12 @@ from .models import (
     ParseFileResponse,
     PidDefinitionOut,
     SafetyModeRequest,
+    SaveChangeLogRequest,
+    SaveChangeLogResponse,
     ScanResponse,
     ServiceProcedureOut,
     ServiceProcedureRunResponse,
+    SessionChangeLogResponse,
     VehicleProfileSummary,
 )
 from .session import DiagnosticSessionManager
@@ -308,6 +311,24 @@ def create_app(backup_dir: Path | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except RuntimeError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    # --- Session Change Log Endpoints ---
+
+    @app.get("/api/v1/changelog", response_model=SessionChangeLogResponse)
+    def get_changelog() -> SessionChangeLogResponse:
+        return session.get_changelog()
+
+    @app.post("/api/v1/changelog/save", response_model=SaveChangeLogResponse)
+    def save_changelog(req: SaveChangeLogRequest) -> SaveChangeLogResponse:
+        try:
+            return session.save_changelog(notes=req.notes, fmt=req.format)
+        except OSError as exc:
+            raise HTTPException(status_code=500, detail=f"Failed to save change log: {exc}") from exc
+
+    @app.post("/api/v1/changelog/clear")
+    def clear_changelog() -> dict[str, bool]:
+        session.clear_changelog()
+        return {"cleared": True}
 
     @app.websocket("/ws/bus-monitor")
     async def bus_monitor_ws(websocket: WebSocket) -> None:

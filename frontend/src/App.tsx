@@ -11,6 +11,7 @@ import { api } from "./api/client";
 import { AsBuiltWorkspace, type EditorTab } from "./components/AsBuiltWorkspace";
 import { BackupCompareModal } from "./components/BackupCompareModal";
 import { BusMonitor } from "./components/BusMonitor";
+import { ChangeLogModal } from "./components/ChangeLogModal";
 import { ConnectionBar } from "./components/ConnectionBar";
 import { DtcPanel } from "./components/DtcPanel";
 import { LiveDataPanel } from "./components/LiveDataPanel";
@@ -53,6 +54,8 @@ export function App() {
   );
   const [previewModal, setPreviewModal] = useState<AsBuiltPreviewResponse | null>(null);
   const [showBackupModal, setShowBackupModal] = useState(false);
+  const [showChangeLogModal, setShowChangeLogModal] = useState(false);
+  const [changelogCount, setChangelogCount] = useState(0);
   const [autoBackupOnConnect, setAutoBackupOnConnect] = useState<boolean>(() => {
     try {
       return window.localStorage.getItem("openscan_auto_backup") === "true";
@@ -82,6 +85,13 @@ export function App() {
     setToast({ kind, text });
   }, []);
 
+  const refreshChangelogCount = useCallback(() => {
+    api
+      .getChangeLog()
+      .then((res) => setChangelogCount(res.entry_count))
+      .catch(() => {});
+  }, []);
+
   const handleToggleAutoBackup = (enabled: boolean) => {
     setAutoBackupOnConnect(enabled);
     try {
@@ -106,7 +116,9 @@ export function App() {
       .getConnection()
       .then(setConnection)
       .catch(() => {});
-  }, [showToast]);
+
+    refreshChangelogCount();
+  }, [showToast, refreshChangelogCount]);
 
   const handleAutoDetectPort = async () => {
     try {
@@ -195,6 +207,7 @@ export function App() {
       setModules(scan.modules);
       clearAllStaging();
       setConnection(await api.getConnection());
+      refreshChangelogCount();
       showToast(
         "success",
         `Connected to ${scan.vehicle_name} (VIN ${scan.vin}) — discovered ${scan.modules.length} modules across HS-CAN, HS2-CAN & MS-CAN.`
@@ -312,6 +325,7 @@ export function App() {
       setActiveModule(result.updated_module);
       recordModuleLive(result.updated_module, true);
       setPreviewModal(null);
+      refreshChangelogCount();
       showToast(
         "success",
         `Wrote ${result.written_blocks.length} block(s) to ${result.acronym} (verified=${result.verified}, backup=${result.backup.filename}).`
@@ -342,6 +356,8 @@ export function App() {
         onTcpUrlChange={setTcpUrl}
         connection={connection}
         busy={busy}
+        changelogCount={changelogCount}
+        onOpenChangeLog={() => setShowChangeLogModal(true)}
         onAutoDetectPort={() => void handleAutoDetectPort()}
         onConnectAndScan={() => void handleConnectAndScan()}
         onDisconnect={() => void handleDisconnect()}
@@ -464,7 +480,11 @@ export function App() {
 
               {workspaceMode === "dtcs" && (
                 <div className="flex-1 overflow-y-auto p-5">
-                  <DtcPanel writeEnabled={connection.write_enabled} onNotify={showToast} />
+                  <DtcPanel
+                    writeEnabled={connection.write_enabled}
+                    onNotify={showToast}
+                    onChangeRecorded={refreshChangelogCount}
+                  />
                 </div>
               )}
 
@@ -484,6 +504,7 @@ export function App() {
                   <ServiceProceduresPanel
                     writeEnabled={connection.write_enabled}
                     onNotify={showToast}
+                    onChangeRecorded={refreshChangelogCount}
                   />
                 </div>
               )}
@@ -511,6 +532,14 @@ export function App() {
           onClose={() => setShowBackupModal(false)}
           onProgressStart={startProgress}
           onProgressEnd={endProgress}
+        />
+      )}
+
+      {showChangeLogModal && (
+        <ChangeLogModal
+          onClose={() => setShowChangeLogModal(false)}
+          onNotify={showToast}
+          onCountChange={setChangelogCount}
         />
       )}
 

@@ -28,6 +28,7 @@ from ..protocols.uds import (
     UdsNegativeResponseError,
 )
 from .asbuilt_service import AsBuiltService
+from .changelog import SessionChangeLog
 from .diagnostics_service import DiagnosticsService
 from .event_hub import SessionEventHub
 from .models import (
@@ -46,9 +47,11 @@ from .models import (
     OperationProgressOut,
     ParseFileResponse,
     PidDefinitionOut,
+    SaveChangeLogResponse,
     ScanResponse,
     ServiceProcedureOut,
     ServiceProcedureRunResponse,
+    SessionChangeLogResponse,
     VehicleProfileSummary,
 )
 
@@ -81,6 +84,7 @@ class DiagnosticSessionManager:
 
         # Composed domain services
         self.events = SessionEventHub()
+        self.changelog = SessionChangeLog()
         self.asbuilt = AsBuiltService(self)
         self.diagnostics = DiagnosticsService(self)
 
@@ -306,6 +310,9 @@ class DiagnosticSessionManager:
                 self.discovered.clear()
                 self._fully_probed_modules.clear()
                 self.diagnostics.reset_caches()
+                self.changelog.start_session()
+                if profile is not None:
+                    self.changelog.update_vehicle(vin=None, vehicle_name=profile.display_name)
                 return self._refresh_status_snapshot()
             finally:
                 self.events.clear_progress()
@@ -640,6 +647,10 @@ class DiagnosticSessionManager:
                         modules=active_modules,
                     )
                 self._refresh_status_snapshot()
+                self.changelog.update_vehicle(
+                    vin=self.vin,
+                    vehicle_name=self.active_profile.display_name,
+                )
                 return ScanResponse(
                     vin=self.vin,
                     profile_id=self.active_profile.id,
@@ -715,3 +726,14 @@ class DiagnosticSessionManager:
 
     def run_service_procedure(self, procedure_id: str) -> ServiceProcedureRunResponse:
         return self.diagnostics.run_service_procedure(procedure_id)
+
+    # --- Session Change Log ---
+
+    def get_changelog(self) -> SessionChangeLogResponse:
+        return self.changelog.snapshot()
+
+    def save_changelog(self, *, notes: str = "", fmt: str = "txt") -> SaveChangeLogResponse:
+        return self.changelog.save_to_disk(self.backups.root_dir, notes=notes, fmt=fmt)
+
+    def clear_changelog(self) -> None:
+        self.changelog.clear()

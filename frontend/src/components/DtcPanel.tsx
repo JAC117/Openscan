@@ -13,6 +13,7 @@ import type { DtcRecord } from "../types/openscan";
 interface DtcPanelProps {
   writeEnabled: boolean;
   onNotify: (kind: "info" | "success" | "error", text: string) => void;
+  onChangeRecorded?: () => void;
 }
 
 const SEVERITY_BADGE: Record<string, string> = {
@@ -21,7 +22,7 @@ const SEVERITY_BADGE: Record<string, string> = {
   stored: "bg-sky-500/15 text-sky-300 border-sky-500/30",
 };
 
-export function DtcPanel({ writeEnabled, onNotify }: DtcPanelProps) {
+export function DtcPanel({ writeEnabled, onNotify, onChangeRecorded }: DtcPanelProps) {
   const [dtcs, setDtcs] = useState<DtcRecord[]>([]);
   const [scannedModules, setScannedModules] = useState<string[]>([]);
   const [failedModules, setFailedModules] = useState<string[]>([]);
@@ -61,6 +62,7 @@ export function DtcPanel({ writeEnabled, onNotify }: DtcPanelProps) {
     try {
       setBusy(true);
       const res = await api.clearDtcs(module);
+      onChangeRecorded?.();
       if (module) {
         // Re-scan all so remaining list reflects full vehicle state
         const full = await api.scanDtcs();

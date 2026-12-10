@@ -112,6 +112,11 @@ class DiagnosticsService:
                         continue
 
             rescan = self.scan_dtcs(module_acronym=module_acronym)
+            self._session.changelog.record_dtc_clear(
+                cleared_modules=cleared,
+                failed_modules=failed_clear,
+                remaining_count=len(rescan.dtcs),
+            )
             return DtcClearResponse(
                 cleared_modules=cleared,
                 remaining_dtcs=rescan.dtcs,
@@ -318,7 +323,7 @@ class DiagnosticsService:
             adapter.set_bus(mod.bus)
             if proc.kind == "reset":
                 resp = uds.ecu_reset(mod.tx_id, mod.rx_id, proc.reset_type or RESET_KEY_OFF_ON)
-                return ServiceProcedureRunResponse(
+                result = ServiceProcedureRunResponse(
                     procedure_id=proc.id,
                     name=proc.name,
                     module=mod.acronym,
@@ -326,28 +331,38 @@ class DiagnosticsService:
                     detail=f"{mod.acronym} completed UDS ECUReset (0x11 0x{(proc.reset_type or RESET_KEY_OFF_ON):02X}) cleanly.",
                     raw_response_hex=resp.hex().upper(),
                 )
+            else:
+                assert proc.routine_id is not None
+                if proc.requires_write_mode:
+                    uds.diagnostic_session_control(mod.tx_id, mod.rx_id, SESSION_EXTENDED)
+                resp = uds.routine_control(mod.tx_id, mod.rx_id, proc.routine_id, sub_function=0x01)
 
-            assert proc.routine_id is not None
-            if proc.requires_write_mode:
-                uds.diagnostic_session_control(mod.tx_id, mod.rx_id, SESSION_EXTENDED)
-            resp = uds.routine_control(mod.tx_id, mod.rx_id, proc.routine_id, sub_function=0x01)
+                if proc.routine_id == 0x0202 and len(resp) >= 2 and resp[0] == 0x01:
+                    dtc_count = resp[1]
+                    result = ServiceProcedureRunResponse(
+                        procedure_id=proc.id,
+                        name=proc.name,
+                        module=mod.acronym,
+                        status="completed_with_warnings",
+                        detail=f"{mod.acronym} self-test finished with {dtc_count} DTC(s) present in fault memory.",
+                        raw_response_hex=resp.hex().upper(),
+                    )
+                else:
+                    result = ServiceProcedureRunResponse(
+                        procedure_id=proc.id,
+                        name=proc.name,
+                        module=mod.acronym,
+                        status="passed",
+                        detail=f"{proc.name} completed successfully on {mod.acronym} (RID 0x{proc.routine_id:04X}).",
+                        raw_response_hex=resp.hex().upper(),
+                    )
 
-            if proc.routine_id == 0x0202 and len(resp) >= 2 and resp[0] == 0x01:
-                dtc_count = resp[1]
-                return ServiceProcedureRunResponse(
-                    procedure_id=proc.id,
-                    name=proc.name,
-                    module=mod.acronym,
-                    status="completed_with_warnings",
-                    detail=f"{mod.acronym} self-test finished with {dtc_count} DTC(s) present in fault memory.",
-                    raw_response_hex=resp.hex().upper(),
-                )
-
-            return ServiceProcedureRunResponse(
-                procedure_id=proc.id,
-                name=proc.name,
+            self._session.changelog.record_service_procedure(
                 module=mod.acronym,
-                status="passed",
-                detail=f"{proc.name} completed successfully on {mod.acronym} (RID 0x{proc.routine_id:04X}).",
-                raw_response_hex=resp.hex().upper(),
+                bus=mod.bus,
+                procedure_id=result.procedure_id,
+                procedure_name=result.name,
+                status=result.status,
+                detail=result.detail,
             )
+            return result

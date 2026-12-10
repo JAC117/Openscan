@@ -6,11 +6,13 @@ import type { ServiceProcedure, ServiceProcedureRunResponse } from "../types/ope
 interface ServiceProceduresPanelProps {
   writeEnabled: boolean;
   onNotify: (kind: "info" | "success" | "error", text: string) => void;
+  onChangeRecorded?: () => void;
 }
 
 export function ServiceProceduresPanel({
   writeEnabled,
   onNotify,
+  onChangeRecorded,
 }: ServiceProceduresPanelProps) {
   const [procedures, setProcedures] = useState<ServiceProcedure[]>([]);
   const [runningId, setRunningId] = useState<string | null>(null);
@@ -31,6 +33,7 @@ export function ServiceProceduresPanel({
     try {
       setRunningId(proc.id);
       const res = await api.runProcedure(proc.id);
+      onChangeRecorded?.();
       setHistory((prev) => [
         { ...res, ranAt: new Date().toLocaleTimeString() },
         ...prev,

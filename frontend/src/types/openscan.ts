@@ -285,4 +285,52 @@ export interface MasterBackup {
   modules: MasterBackupModuleResult[];
 }
 
+export interface ChangeLogBlockChange {
+  block: string;
+  old_hex: string;
+  new_hex: string;
+  old_groups: string[];
+  new_groups: string[];
+}
+
+export interface ChangeLogParameterChange {
+  parameter_id: string;
+  parameter_name: string;
+  block: string;
+  old_label: string;
+  new_label: string;
+}
+
+export interface ChangeLogEntry {
+  id: number;
+  timestamp: string;
+  kind: "asbuilt_write" | "dtc_clear" | "service_procedure";
+  module: string;
+  bus?: string | null;
+  summary: string;
+  verified?: boolean | null;
+  module_reset?: boolean | null;
+  backup_id?: string | null;
+  block_changes: ChangeLogBlockChange[];
+  parameter_changes: ChangeLogParameterChange[];
+  details: Record<string, unknown>;
+}
+
+export interface SessionChangeLogResponse {
+  session_started_at?: string | null;
+  vin?: string | null;
+  vehicle_name?: string | null;
+  entry_count: number;
+  entries: ChangeLogEntry[];
+}
+
+export interface SaveChangeLogResponse {
+  filename: string;
+  saved_path: string;
+  format: "txt" | "json";
+  entry_count: number;
+  content: string;
+}
+
+
 

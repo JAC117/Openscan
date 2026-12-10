@@ -235,3 +235,84 @@ def test_progress_endpoint_and_websocket(tmp_path: Path, standalone_sim_url: str
         assert final_prog["active"] is False
 
 
+def test_session_changelog_records_saves_and_persists_until_reconnect(
+    tmp_path: Path, standalone_sim_url: str
+) -> None:
+    """Verify As-Built writes, DTC clears, and service procedures are logged and saved as .txt/.json."""
+    app = create_app(backup_dir=tmp_path / "backups")
+    with TestClient(app) as client:
+        assert client.post(
+            "/api/v1/connection/connect",
+            json={"adapter_type": "elm327", "port": standalone_sim_url},
+        ).status_code == 200
+        scan = client.post("/api/v1/vehicle/scan")
+        assert scan.status_code == 200
+        vin = scan.json()["vin"]
+        assert client.post("/api/v1/connection/safety", json={"write_enabled": True}).status_code == 200
+
+        # 1. Perform an As-Built write on BCM (Bambi Mode: 726-27-01)
+        bcm = client.get("/api/v1/modules/BCM/asbuilt").json()
+        orig_27 = next(b["data_hex"] for b in bcm["blocks"] if b["block"] == "726-27-01")
+        new_27 = "0100000100" if orig_27 != "0100000100" else "0100000000"
+        write_res = client.post(
+            "/api/v1/modules/BCM/asbuilt/write",
+            json={"blocks": {"726-27-01": new_27}, "reset_module": False},
+        )
+        assert write_res.status_code == 200
+
+        # 2. Clear BCM DTCs
+        assert client.post("/api/v1/dtcs/clear?module=BCM").status_code == 200
+
+        # 3. Run a service procedure (BCM BMS Reset)
+        assert client.post("/api/v1/procedures/bcm_bms_reset/run").status_code == 200
+
+        # 4. Inspect live session change log
+        cl = client.get("/api/v1/changelog")
+        assert cl.status_code == 200
+        data = cl.json()
+        assert data["vin"] == vin
+        assert data["entry_count"] == 3
+        assert [e["kind"] for e in data["entries"]] == [
+            "asbuilt_write",
+            "dtc_clear",
+            "service_procedure",
+        ]
+        write_entry = data["entries"][0]
+        assert write_entry["module"] == "BCM"
+        assert write_entry["block_changes"][0]["block"] == "726-27-01"
+        assert write_entry["block_changes"][0]["new_hex"] == new_27
+        assert len(write_entry["parameter_changes"]) >= 1
+
+        # 5. Disconnect and verify the change log is still available to save
+        assert client.post("/api/v1/connection/disconnect").status_code == 200
+        assert client.get("/api/v1/changelog").json()["entry_count"] == 3
+
+        # 6. Save .txt and .json change logs to disk
+        save_txt = client.post(
+            "/api/v1/changelog/save",
+            json={"notes": "Enabled Bambi mode and reset BMS", "format": "txt"},
+        )
+        assert save_txt.status_code == 200
+        txt_body = save_txt.json()
+        assert txt_body["filename"].endswith(".txt")
+        assert Path(txt_body["saved_path"]).is_file()
+        assert "OPENSCAN SESSION CHANGE LOG" in txt_body["content"]
+        assert "Enabled Bambi mode and reset BMS" in txt_body["content"]
+        assert "726-27-01" in txt_body["content"]
+
+        save_json = client.post(
+            "/api/v1/changelog/save",
+            json={"notes": "JSON archive", "format": "json"},
+        )
+        assert save_json.status_code == 200
+        assert Path(save_json.json()["saved_path"]).is_file()
+
+        # 7. Reconnecting starts a fresh empty session log
+        assert client.post(
+            "/api/v1/connection/connect",
+            json={"adapter_type": "elm327", "port": standalone_sim_url},
+        ).status_code == 200
+        assert client.get("/api/v1/changelog").json()["entry_count"] == 0
+
+
+

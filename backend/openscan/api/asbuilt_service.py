@@ -33,6 +33,8 @@ from .models import (
     AsBuiltWriteResponse,
     BackupMetadataOut,
     BlockDiffOut,
+    ChangeLogBlockChangeOut,
+    ChangeLogParameterChangeOut,
     DecodedParameter,
     MasterBackupModuleResultOut,
     MasterBackupOut,
@@ -527,6 +529,39 @@ class AsBuiltService:
                     f"ECU write succeeded (verified={verified}, reset={did_reset}), "
                     f"but post-write readback timed out while module rebooted: {last_read_err}"
                 ) from last_read_err
+
+            old_params = {p.id: p for p in self.decode_parameters(mod, live)}
+            new_params = {p.id: p for p in self.decode_parameters(mod, merged)}
+            param_changes = [
+                ChangeLogParameterChangeOut(
+                    parameter_id=pid,
+                    parameter_name=old_p.name,
+                    block=old_p.block,
+                    old_label=old_p.current_label,
+                    new_label=new_params[pid].current_label,
+                )
+                for pid, old_p in old_params.items()
+                if pid in new_params and old_p.current_value != new_params[pid].current_value
+            ]
+            block_changes = [
+                ChangeLogBlockChangeOut(
+                    block=label,
+                    old_hex=live[label].hex().upper() if label in live else "",
+                    new_hex=changed_blocks[label].hex().upper(),
+                    old_groups=format_hex_groups(live[label]) if label in live else [],
+                    new_groups=format_hex_groups(changed_blocks[label]),
+                )
+                for label in written_labels
+            ]
+            s.changelog.record_asbuilt_write(
+                module=mod.acronym,
+                bus=mod.bus,
+                block_changes=block_changes,
+                parameter_changes=param_changes,
+                verified=verified,
+                module_reset=did_reset,
+                backup_id=backup_meta.backup_id,
+            )
 
             return AsBuiltWriteResponse(
                 acronym=mod.acronym,

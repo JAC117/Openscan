@@ -13,9 +13,11 @@ import type {
   OperationProgress,
   ParseFileResponse,
   PidDefinition,
+  SaveChangeLogResponse,
   ScanResponse,
   ServiceProcedure,
   ServiceProcedureRunResponse,
+  SessionChangeLogResponse,
   VehicleProfileSummary,
 } from "../types/openscan";
 
@@ -134,4 +136,13 @@ export const api = {
   listMasterBackups: () => apiFetch<MasterBackup[]>("/api/v1/backups/master"),
   masterBackupDownloadUrl: (masterId: string) =>
     `/api/v1/backups/master/${encodeURI(masterId)}/download`,
+  // Session Change Log
+  getChangeLog: () => apiFetch<SessionChangeLogResponse>("/api/v1/changelog"),
+  saveChangeLog: (notes = "", format: "txt" | "json" = "txt") =>
+    apiFetch<SaveChangeLogResponse>("/api/v1/changelog/save", {
+      method: "POST",
+      body: JSON.stringify({ notes, format }),
+    }),
+  clearChangeLog: () =>
+    apiFetch<{ cleared: boolean }>("/api/v1/changelog/clear", { method: "POST" }),
 };

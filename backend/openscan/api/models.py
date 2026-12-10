@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any, Literal
+
 from pydantic import BaseModel, Field
 
 
@@ -320,5 +322,61 @@ class MasterBackupOut(BaseModel):
     module_count: int
     total_blocks: int
     modules: list[MasterBackupModuleResultOut]
+
+
+# --- Session Change Log ---
+
+
+class ChangeLogBlockChangeOut(BaseModel):
+    block: str
+    old_hex: str
+    new_hex: str
+    old_groups: list[str]
+    new_groups: list[str]
+
+
+class ChangeLogParameterChangeOut(BaseModel):
+    parameter_id: str
+    parameter_name: str
+    block: str
+    old_label: str
+    new_label: str
+
+
+class ChangeLogEntryOut(BaseModel):
+    id: int
+    timestamp: str
+    kind: Literal["asbuilt_write", "dtc_clear", "service_procedure"]
+    module: str
+    bus: str | None = None
+    summary: str
+    verified: bool | None = None
+    module_reset: bool | None = None
+    backup_id: str | None = None
+    block_changes: list[ChangeLogBlockChangeOut] = []
+    parameter_changes: list[ChangeLogParameterChangeOut] = []
+    details: dict[str, Any] = {}
+
+
+class SessionChangeLogResponse(BaseModel):
+    session_started_at: str | None = None
+    vin: str | None = None
+    vehicle_name: str | None = None
+    entry_count: int
+    entries: list[ChangeLogEntryOut]
+
+
+class SaveChangeLogRequest(BaseModel):
+    notes: str = ""
+    format: Literal["txt", "json"] = "txt"
+
+
+class SaveChangeLogResponse(BaseModel):
+    filename: str
+    saved_path: str
+    format: str
+    entry_count: int
+    content: str
+
 
 

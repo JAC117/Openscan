@@ -5,6 +5,7 @@ import {
   PlugZap,
   Radar,
   RefreshCw,
+  ScrollText,
   ShieldAlert,
   ShieldCheck,
   Unlock,
@@ -19,6 +20,8 @@ interface ConnectionBarProps {
   onTcpUrlChange: (url: string) => void;
   connection: ConnectionStatus;
   busy: boolean;
+  changelogCount: number;
+  onOpenChangeLog: () => void;
   onAutoDetectPort: () => void;
   onConnectAndScan: () => void;
   onDisconnect: () => void;
@@ -34,6 +37,8 @@ export function ConnectionBar({
   onTcpUrlChange,
   connection,
   busy,
+  changelogCount,
+  onOpenChangeLog,
   onAutoDetectPort,
   onConnectAndScan,
   onDisconnect,
@@ -133,6 +138,27 @@ export function ConnectionBar({
                 Disconnect
               </button>
             </>
+          )}
+
+          {/* Session Change Log Button (stays available after disconnect if changes were recorded) */}
+          {(connection.connected || changelogCount > 0) && (
+            <button
+              onClick={onOpenChangeLog}
+              title="View and save a Change Log of all ECU writes, DTC clears, and service procedures in this session"
+              className={`inline-flex h-9 items-center gap-1.5 rounded-md border px-3 text-xs font-medium transition cursor-pointer ${
+                changelogCount > 0
+                  ? "border-sky-500/45 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25"
+                  : "border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700"
+              }`}
+            >
+              <ScrollText className="h-3.5 w-3.5 text-sky-400" />
+              Change Log
+              {changelogCount > 0 && (
+                <span className="rounded-full bg-sky-500 px-1.5 py-0.2 text-[10px] font-mono font-bold text-slate-950">
+                  {changelogCount}
+                </span>
+              )}
+            </button>
           )}
 
           {/* Safety Interlock Toggle */}
