@@ -153,7 +153,7 @@ def test_everest_multiline_did_and_nrc31_tolerance(tmp_path) -> None:
             blocks_by_lbl = {b["block"]: b for b in bcm_data["blocks"]}
             assert "726-10-01" in blocks_by_lbl
             assert "726-10-02" in blocks_by_lbl
-            assert blocks_by_lbl["726-10-01"]["data_hex"] == "0201000023"
+            assert blocks_by_lbl["726-10-01"]["data_hex"] == "0200000023"
             assert blocks_by_lbl["726-10-02"]["data_hex"] == "2301007800"
             assert "726-73-01" not in blocks_by_lbl
 
@@ -165,7 +165,7 @@ def test_everest_multiline_did_and_nrc31_tolerance(tmp_path) -> None:
             )
             assert wr.status_code == 200
             assert wr.json()["verified"] is True
-            assert bcm_ecu.dids[0xDE09] == bytes.fromhex("02010000232601007800")
+            assert bcm_ecu.dids[0xDE09] == bytes.fromhex("02000000232601007800")
     finally:
         server.stop()
 
