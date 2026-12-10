@@ -470,7 +470,12 @@ export function App() {
 
               {workspaceMode === "livedata" && (
                 <div className="flex-1 overflow-y-auto p-5">
-                  <LiveDataPanel vin={connection.vin ?? null} onNotify={showToast} />
+                  <LiveDataPanel
+                    vin={connection.vin ?? null}
+                    onNotify={showToast}
+                    onProgressStart={startProgress}
+                    onProgressEnd={endProgress}
+                  />
                 </div>
               )}
 

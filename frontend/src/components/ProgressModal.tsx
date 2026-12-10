@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Cpu, HardDriveDownload, Loader2, Radar } from "lucide-react";
+import { Activity, Cpu, HardDriveDownload, Loader2, Radar } from "lucide-react";
 import type { OperationProgress } from "../types/openscan";
 
 interface ProgressModalProps {
@@ -41,7 +41,9 @@ export function ProgressModal({ progress }: ProgressModalProps) {
       ? HardDriveDownload
       : progress.operation === "detect_port"
         ? Radar
-        : Cpu;
+        : progress.operation === "pid_scan"
+          ? Activity
+          : Cpu;
 
   return (
     <div
@@ -108,7 +110,9 @@ export function ProgressModal({ progress }: ProgressModalProps) {
                 <span className="text-sky-300 font-semibold">
                   {progress.operation === "scan"
                     ? `${progress.blocks_read} modules found`
-                    : `${progress.blocks_read} blocks read`}
+                    : progress.operation === "pid_scan"
+                      ? `${progress.blocks_read} PIDs responding`
+                      : `${progress.blocks_read} blocks read`}
                 </span>
               )}
             </div>

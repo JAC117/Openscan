@@ -113,10 +113,14 @@ export const api = {
       { method: "POST" }
     ),
   listLivePids: () => apiFetch<PidDefinition[]>("/api/v1/live-data/pids"),
-  sampleLiveData: (pid_ids: string[]) =>
+  sampleLiveData: (pid_ids: string[], report_progress = false) =>
     apiFetch<LiveDataSampleResponse>("/api/v1/live-data/sample", {
       method: "POST",
-      body: JSON.stringify({ pid_ids }),
+      body: JSON.stringify({ pid_ids, report_progress }),
+    }),
+  scanLivePids: () =>
+    apiFetch<LiveDataSampleResponse>("/api/v1/live-data/scan", {
+      method: "POST",
     }),
   listProcedures: () => apiFetch<ServiceProcedure[]>("/api/v1/procedures"),
   runProcedure: (procedureId: string) =>

@@ -259,6 +259,7 @@ class PidDefinitionOut(BaseModel):
 
 class LiveDataSampleRequest(BaseModel):
     pid_ids: list[str]
+    report_progress: bool = False
 
 
 class LiveDataPointOut(BaseModel):

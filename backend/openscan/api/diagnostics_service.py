@@ -118,94 +118,150 @@ class DiagnosticsService:
                 for p in pids
             ]
 
-    def sample_live_data(self, pid_ids: list[str]) -> LiveDataSampleResponse:
+    def sample_live_data(
+        self,
+        pid_ids: list[str],
+        *,
+        report_progress: bool = False,
+        progress_title: str = "Scanning Live Data PIDs",
+    ) -> LiveDataSampleResponse:
         with self._session._lock:
             adapter, uds, profile = self._session._require_connected()
             now = datetime.now(timezone.utc)
             points: list[LiveDataPointOut] = []
             errors: dict[str, str] = {}
             pcm_mod = profile.get_module("PCM")
+            total = len(pid_ids)
 
-            for pid_id in pid_ids:
-                pid = self._session.pid_catalog.get_pid(pid_id)
-                mod = profile.get_module(pid.module)
-                if mod is None:
-                    errors[pid.id] = f"{pid.module} offline"
-                    continue
+            try:
+                if report_progress:
+                    self._session.events.update_progress(
+                        operation="pid_scan",
+                        title=progress_title,
+                        detail=f"Probing {total} live data PID(s) on vehicle CAN modules...",
+                        current=0,
+                        total=total,
+                        blocks_read=0,
+                    )
 
-                is_std_obd_did = 0xF400 <= pid.did <= 0xF4FF
-                obd_pid_byte = pid.did & 0xFF
-                cached_mode = self._pid_mode_cache.get(pid.id)
+                for idx, pid_id in enumerate(pid_ids, start=1):
+                    pid = self._session.pid_catalog.get_pid(pid_id)
+                    mod = profile.get_module(pid.module)
+                    if report_progress:
+                        self._session.events.update_progress(
+                            operation="pid_scan",
+                            title=progress_title,
+                            detail=f"Probing {pid.name} (0x{pid.did:04X}) on {pid.module}...",
+                            current=idx - 1,
+                            total=total,
+                            module=mod.acronym if mod else pid.module,
+                            bus=mod.bus if mod else None,
+                            blocks_read=len(points),
+                        )
 
-                raw: bytes | None = None
-                source_mod = mod
-                last_err: Exception | None = None
-
-                attempts: list[tuple[str, ModuleDefinition, str]] = []
-                if cached_mode == "mode01":
-                    target = pcm_mod if (mod.acronym != "PCM" and pcm_mod is not None) else mod
-                    attempts.append(("mode01", target, "mode01"))
-                elif cached_mode == "pcm_mode22" and pcm_mod is not None:
-                    attempts.append(("mode22", pcm_mod, "pcm_mode22"))
-                elif cached_mode == "mode22":
-                    attempts.append(("mode22", mod, "mode22"))
-                else:
-                    attempts.append(("mode22", mod, "mode22"))
-                    if is_std_obd_did:
-                        if mod.acronym == "PCM":
-                            attempts.append(("mode01", mod, "mode01"))
-                        elif pcm_mod is not None:
-                            attempts.append(("mode22", pcm_mod, "pcm_mode22"))
-                            attempts.append(("mode01", pcm_mod, "mode01"))
-
-                for proto, target_mod, cache_key in attempts:
-                    try:
-                        adapter.set_bus(target_mod.bus)
-                        if proto == "mode01":
-                            raw = uds.read_obd_mode01(target_mod.tx_id, target_mod.rx_id, obd_pid_byte)
-                        else:
-                            raw = uds.read_data_by_identifier(
-                                target_mod.tx_id, target_mod.rx_id, pid.did
-                            )
-                        source_mod = target_mod
-                        self._pid_mode_cache[pid.id] = cache_key
-                        break
-                    except (UdsNegativeResponseError, TimeoutError, RuntimeError) as exc:
-                        last_err = exc
-                        if cached_mode is not None:
-                            self._pid_mode_cache.pop(pid.id, None)
+                    if mod is None:
+                        errors[pid.id] = f"{pid.module} offline"
                         continue
 
-                if raw is None:
-                    if isinstance(last_err, UdsNegativeResponseError):
-                        errors[pid.id] = f"N/A (NRC 0x{last_err.nrc:02X})"
-                    elif isinstance(last_err, TimeoutError):
-                        errors[pid.id] = "No response"
+                    is_std_obd_did = 0xF400 <= pid.did <= 0xF4FF
+                    obd_pid_byte = pid.did & 0xFF
+                    cached_mode = self._pid_mode_cache.get(pid.id)
+
+                    raw: bytes | None = None
+                    source_mod = mod
+                    last_err: Exception | None = None
+
+                    attempts: list[tuple[str, ModuleDefinition, str]] = []
+                    if cached_mode == "mode01":
+                        target = pcm_mod if (mod.acronym != "PCM" and pcm_mod is not None) else mod
+                        attempts.append(("mode01", target, "mode01"))
+                    elif cached_mode == "pcm_mode22" and pcm_mod is not None:
+                        attempts.append(("mode22", pcm_mod, "pcm_mode22"))
+                    elif cached_mode == "mode22":
+                        attempts.append(("mode22", mod, "mode22"))
                     else:
-                        errors[pid.id] = str(last_err or "Unsupported")
-                    continue
+                        attempts.append(("mode22", mod, "mode22"))
+                        if is_std_obd_did:
+                            if mod.acronym == "PCM":
+                                attempts.append(("mode01", mod, "mode01"))
+                            elif pcm_mod is not None:
+                                attempts.append(("mode22", pcm_mod, "pcm_mode22"))
+                                attempts.append(("mode01", pcm_mod, "mode01"))
 
-                try:
-                    val = pid.decode_bytes(raw)
-                except ValueError as exc:
-                    errors[pid.id] = str(exc)
-                    continue
+                    for proto, target_mod, cache_key in attempts:
+                        try:
+                            adapter.set_bus(target_mod.bus)
+                            if proto == "mode01":
+                                raw = uds.read_obd_mode01(target_mod.tx_id, target_mod.rx_id, obd_pid_byte)
+                            else:
+                                raw = uds.read_data_by_identifier(
+                                    target_mod.tx_id, target_mod.rx_id, pid.did
+                                )
+                            source_mod = target_mod
+                            self._pid_mode_cache[pid.id] = cache_key
+                            break
+                        except (UdsNegativeResponseError, TimeoutError, RuntimeError) as exc:
+                            last_err = exc
+                            if cached_mode is not None:
+                                self._pid_mode_cache.pop(pid.id, None)
+                            continue
 
-                points.append(
-                    LiveDataPointOut(
-                        pid_id=pid.id,
-                        module=source_mod.acronym,
-                        value=val,
-                        unit=pid.unit,
-                        raw_hex=raw.hex().upper(),
+                    if raw is None:
+                        if isinstance(last_err, UdsNegativeResponseError):
+                            errors[pid.id] = f"N/A (NRC 0x{last_err.nrc:02X})"
+                        elif isinstance(last_err, TimeoutError):
+                            errors[pid.id] = "No response"
+                        else:
+                            errors[pid.id] = str(last_err or "Unsupported")
+                        continue
+
+                    try:
+                        val = pid.decode_bytes(raw)
+                    except ValueError as exc:
+                        errors[pid.id] = str(exc)
+                        continue
+
+                    points.append(
+                        LiveDataPointOut(
+                            pid_id=pid.id,
+                            module=source_mod.acronym,
+                            value=val,
+                            unit=pid.unit,
+                            raw_hex=raw.hex().upper(),
+                        )
                     )
-                )
+                    if report_progress:
+                        self._session.events.update_progress(
+                            operation="pid_scan",
+                            title=progress_title,
+                            detail=f"{pid.name}: {val} {pid.unit} ({source_mod.acronym})",
+                            current=idx,
+                            total=total,
+                            module=source_mod.acronym,
+                            bus=source_mod.bus,
+                            blocks_read=len(points),
+                        )
 
-            return LiveDataSampleResponse(
-                timestamp=now.strftime("%H:%M:%S.%f")[:-3],
-                epoch_ms=int(now.timestamp() * 1000),
-                points=points,
-                errors=errors,
+                return LiveDataSampleResponse(
+                    timestamp=now.strftime("%H:%M:%S.%f")[:-3],
+                    epoch_ms=int(now.timestamp() * 1000),
+                    points=points,
+                    errors=errors,
+                )
+            finally:
+                if report_progress:
+                    self._session.events.clear_progress()
+
+    def scan_live_pids(self) -> LiveDataSampleResponse:
+        """Probe all available catalog PIDs against the live vehicle with progress reporting."""
+        with self._session._lock:
+            _, _, profile = self._session._require_connected()
+            avail_modules = {m.acronym for m in profile.modules}
+            all_pids = self._session.pid_catalog.list_pids(available_modules=avail_modules)
+            return self.sample_live_data(
+                [p.id for p in all_pids],
+                report_progress=True,
+                progress_title="Scanning Supported Live Data PIDs",
             )
 
     def list_service_procedures(self) -> list[ServiceProcedureOut]:

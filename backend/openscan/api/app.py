@@ -274,9 +274,16 @@ def create_app(backup_dir: Path | None = None) -> FastAPI:
     @app.post("/api/v1/live-data/sample", response_model=LiveDataSampleResponse)
     def sample_live_data(req: LiveDataSampleRequest) -> LiveDataSampleResponse:
         try:
-            return session.sample_live_data(req.pid_ids)
+            return session.sample_live_data(req.pid_ids, report_progress=req.report_progress)
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/v1/live-data/scan", response_model=LiveDataSampleResponse)
+    def scan_live_pids() -> LiveDataSampleResponse:
+        try:
+            return session.scan_live_pids()
         except RuntimeError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 

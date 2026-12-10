@@ -696,8 +696,13 @@ class DiagnosticSessionManager:
     def list_live_pids(self) -> list[PidDefinitionOut]:
         return self.diagnostics.list_live_pids()
 
-    def sample_live_data(self, pid_ids: list[str]) -> LiveDataSampleResponse:
-        return self.diagnostics.sample_live_data(pid_ids)
+    def sample_live_data(
+        self, pid_ids: list[str], *, report_progress: bool = False
+    ) -> LiveDataSampleResponse:
+        return self.diagnostics.sample_live_data(pid_ids, report_progress=report_progress)
+
+    def scan_live_pids(self) -> LiveDataSampleResponse:
+        return self.diagnostics.scan_live_pids()
 
     def list_service_procedures(self) -> list[ServiceProcedureOut]:
         return self.diagnostics.list_service_procedures()

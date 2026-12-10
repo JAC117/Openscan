@@ -161,3 +161,55 @@ def test_live_data_mode01_fallback_and_partial_error_resilience(tmp_path: Path) 
     finally:
         server.stop()
 
+
+def test_live_data_pid_scan_reports_and_clears_progress(tmp_path: Path, standalone_sim_url: str) -> None:
+    app = create_app(backup_dir=tmp_path / "backups")
+    session = app.state.session
+    recorded: list[dict] = []
+    orig_update = session.events.update_progress
+
+    def _capture_progress(**kwargs):
+        recorded.append(dict(kwargs))
+        return orig_update(**kwargs)
+
+    session.events.update_progress = _capture_progress  # type: ignore[method-assign]
+
+    with TestClient(app) as client:
+        assert client.post(
+            "/api/v1/connection/connect",
+            json={"adapter_type": "elm327", "port": standalone_sim_url},
+        ).status_code == 200
+        assert client.post("/api/v1/vehicle/scan").status_code == 200
+
+        # 1. Normal background poll (report_progress=False) must NOT trigger progress modal
+        recorded.clear()
+        res_bg = client.post(
+            "/api/v1/live-data/sample",
+            json={"pid_ids": ["bcm_battery_voltage"]},
+        )
+        assert res_bg.status_code == 200
+        assert recorded == []
+
+        # 2. Initial probe with report_progress=True emits pid_scan progress and clears on exit
+        res_init = client.post(
+            "/api/v1/live-data/sample",
+            json={"pid_ids": ["bcm_battery_voltage", "ipc_engine_rpm"], "report_progress": True},
+        )
+        assert res_init.status_code == 200
+        assert any(ev.get("operation") == "pid_scan" and ev.get("active", True) for ev in recorded)
+        assert recorded[-1].get("active") is False
+
+        # 3. Full PID scan endpoint probes all catalog PIDs with pid_scan progress and clears on exit
+        recorded.clear()
+        res_scan = client.post("/api/v1/live-data/scan")
+        assert res_scan.status_code == 200
+        scan_body = res_scan.json()
+        assert len(scan_body["points"]) >= 4
+        assert any(
+            ev.get("operation") == "pid_scan" and ev.get("title") == "Scanning Supported Live Data PIDs"
+            for ev in recorded
+        )
+        assert recorded[-1].get("active") is False
+        assert client.get("/api/v1/progress").json()["active"] is False
+
+

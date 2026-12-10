@@ -1,11 +1,19 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Activity, Download, Pause, Play, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Activity, Download, Pause, Play, Radar, Trash2 } from "lucide-react";
 import { api } from "../api/client";
 import type { PidDefinition } from "../types/openscan";
 
 interface LiveDataPanelProps {
   vin: string | null;
   onNotify: (kind: "info" | "success" | "error", text: string) => void;
+  onProgressStart?: (
+    title: string,
+    detail: string,
+    operation?: string,
+    module?: string,
+    bus?: string
+  ) => void;
+  onProgressEnd?: () => void;
 }
 
 interface SampleRow {
@@ -28,50 +36,164 @@ const PREFERRED_DEFAULTS = [
   "ipc_vehicle_speed",
 ];
 
-export function LiveDataPanel({ vin, onNotify }: LiveDataPanelProps) {
+export function LiveDataPanel({
+  vin,
+  onNotify,
+  onProgressStart,
+  onProgressEnd,
+}: LiveDataPanelProps) {
   const [pids, setPids] = useState<PidDefinition[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [streaming, setStreaming] = useState(true);
+  const [initialized, setInitialized] = useState(false);
+  const [scanningPids, setScanningPids] = useState(false);
   const [samples, setSamples] = useState<SampleRow[]>([]);
   const [pidErrors, setPidErrors] = useState<Record<string, string>>({});
+  const [pidStatus, setPidStatus] = useState<Record<string, "ok" | "na">>({});
   const [pollError, setPollError] = useState<string | null>(null);
   const timerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    api
-      .listLivePids()
-      .then((list) => {
+    let cancelled = false;
+    const bootstrapLiveData = async () => {
+      setScanningPids(true);
+      onProgressStart?.(
+        "Scanning Live Data PIDs",
+        "Loading PID catalog and probing initial vehicle sensors...",
+        "pid_scan"
+      );
+      try {
+        const list = await api.listLivePids();
+        if (cancelled) return;
         setPids(list);
         const avail = new Set(list.map((p) => p.id));
+        const preferred = PREFERRED_DEFAULTS.filter((id) => avail.has(id)).slice(0, 4);
+        const initialIds = preferred.length > 0 ? preferred : list.slice(0, 4).map((p) => p.id);
+        setSelectedIds(initialIds);
+
+        if (initialIds.length > 0) {
+          const firstRes = await api.sampleLiveData(initialIds, true);
+          if (cancelled) return;
+          setPollError(null);
+          setPidErrors(firstRes.errors ?? {});
+          const statusUpdates: Record<string, "ok" | "na"> = {};
+          const map: Record<string, number> = {};
+          const rawMap: Record<string, string> = {};
+          for (const pt of firstRes.points) {
+            map[pt.pid_id] = pt.value;
+            rawMap[pt.pid_id] = pt.raw_hex;
+            statusUpdates[pt.pid_id] = "ok";
+          }
+          for (const errId of Object.keys(firstRes.errors ?? {})) {
+            statusUpdates[errId] = "na";
+          }
+          setPidStatus((prev) => ({ ...prev, ...statusUpdates }));
+          if (firstRes.points.length > 0) {
+            setSamples([
+              {
+                timestamp: firstRes.timestamp,
+                epoch_ms: firstRes.epoch_ms,
+                values: map,
+                rawHex: rawMap,
+              },
+            ]);
+          }
+        }
+      } catch (err) {
+        if (!cancelled) {
+          const msg = err instanceof Error ? err.message : "Failed to load PIDs";
+          setPollError(msg);
+          onNotify("error", msg);
+        }
+      } finally {
+        if (!cancelled) {
+          setInitialized(true);
+          setScanningPids(false);
+        }
+        onProgressEnd?.();
+      }
+    };
+
+    void bootstrapLiveData();
+    return () => {
+      cancelled = true;
+    };
+  }, [onNotify, onProgressStart, onProgressEnd]);
+
+  const handleScanAllPids = useCallback(async () => {
+    if (scanningPids) return;
+    setScanningPids(true);
+    setPollError(null);
+    onProgressStart?.(
+      "Scanning Supported Live Data PIDs",
+      `Probing all ${pids.length || "available"} catalog PIDs on live CAN modules...`,
+      "pid_scan"
+    );
+    try {
+      const res = await api.scanLivePids();
+      const statusUpdates: Record<string, "ok" | "na"> = {};
+      const map: Record<string, number> = {};
+      const rawMap: Record<string, string> = {};
+      for (const pt of res.points) {
+        map[pt.pid_id] = pt.value;
+        rawMap[pt.pid_id] = pt.raw_hex;
+        statusUpdates[pt.pid_id] = "ok";
+      }
+      for (const errId of Object.keys(res.errors ?? {})) {
+        statusUpdates[errId] = "na";
+      }
+      setPidStatus((prev) => ({ ...prev, ...statusUpdates }));
+      setPidErrors(res.errors ?? {});
+      if (res.points.length > 0) {
+        setSamples((prev) => [
+          ...prev.slice(-(MAX_SAMPLES - 1)),
+          { timestamp: res.timestamp, epoch_ms: res.epoch_ms, values: map, rawHex: rawMap },
+        ]);
+        // If none of the currently selected PIDs responded, auto-pick up to 4 working PIDs
+        const workingIds = res.points.map((p) => p.pid_id);
         setSelectedIds((prev) => {
-          const valid = prev.filter((id) => avail.has(id));
-          if (valid.length > 0) return valid;
-          // Prefer PCM standard OBD-II/Mode 22 PIDs when PCM is online (all real Ford vehicles),
-          // otherwise fall back to BCM/IPC simulator PIDs.
-          const preferred = PREFERRED_DEFAULTS.filter((id) => avail.has(id)).slice(0, 4);
-          return preferred.length > 0 ? preferred : list.slice(0, 4).map((p) => p.id);
+          const hasWorking = prev.some((id) => workingIds.includes(id));
+          return hasWorking ? prev : workingIds.slice(0, 4);
         });
-      })
-      .catch((err) =>
-        onNotify("error", err instanceof Error ? err.message : "Failed to load PIDs")
+      }
+      const totalChecked = res.points.length + Object.keys(res.errors ?? {}).length;
+      onNotify(
+        res.points.length > 0 ? "success" : "info",
+        `PID scan complete: ${res.points.length} of ${totalChecked || pids.length} PID(s) responding.`
       );
-  }, [onNotify]);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "PID scan failed";
+      setPollError(msg);
+      onNotify("error", msg);
+    } finally {
+      setScanningPids(false);
+      onProgressEnd?.();
+    }
+  }, [scanningPids, pids.length, onNotify, onProgressStart, onProgressEnd]);
 
   useEffect(() => {
-    if (!streaming || selectedIds.length === 0) return;
+    if (!initialized || scanningPids || !streaming || selectedIds.length === 0) return;
     let cancelled = false;
 
     const pollLoop = async () => {
       try {
-        const res = await api.sampleLiveData(selectedIds);
+        const res = await api.sampleLiveData(selectedIds, false);
         if (cancelled) return;
         setPollError(null);
-        setPidErrors(res.errors ?? {});
+        setPidErrors((prev) => ({ ...prev, ...(res.errors ?? {}) }));
         const map: Record<string, number> = {};
         const rawMap: Record<string, string> = {};
+        const statusUpdates: Record<string, "ok" | "na"> = {};
         for (const pt of res.points) {
           map[pt.pid_id] = pt.value;
           rawMap[pt.pid_id] = pt.raw_hex;
+          statusUpdates[pt.pid_id] = "ok";
+        }
+        for (const errId of Object.keys(res.errors ?? {})) {
+          statusUpdates[errId] = "na";
+        }
+        if (Object.keys(statusUpdates).length > 0) {
+          setPidStatus((prev) => ({ ...prev, ...statusUpdates }));
         }
         if (res.points.length > 0) {
           setSamples((prev) => [
@@ -94,7 +216,7 @@ export function LiveDataPanel({ vin, onNotify }: LiveDataPanelProps) {
       cancelled = true;
       if (timerRef.current !== null) window.clearTimeout(timerRef.current);
     };
-  }, [streaming, selectedIds]);
+  }, [initialized, scanningPids, streaming, selectedIds]);
 
   const togglePid = (id: string) => {
     setSelectedIds((prev) =>
@@ -145,8 +267,17 @@ export function LiveDataPanel({ vin, onNotify }: LiveDataPanelProps) {
 
         <div className="flex items-center gap-2">
           <button
+            onClick={() => void handleScanAllPids()}
+            disabled={scanningPids || pids.length === 0}
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-40 cursor-pointer"
+          >
+            <Radar className="h-3.5 w-3.5" />
+            {scanningPids ? "Scanning PIDs..." : "Scan PIDs"}
+          </button>
+          <button
             onClick={() => setStreaming((s) => !s)}
-            className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold cursor-pointer ${
+            disabled={scanningPids}
+            className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold disabled:opacity-40 cursor-pointer ${
               streaming
                 ? "bg-amber-500/20 text-amber-300 border border-amber-500/40"
                 : "bg-emerald-600 text-white hover:bg-emerald-500"
@@ -314,14 +445,18 @@ export function LiveDataPanel({ vin, onNotify }: LiveDataPanelProps) {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
           {pids.map((pid) => {
             const active = selectedIds.includes(pid.id);
+            const st = pidStatus[pid.id];
             return (
               <button
                 key={pid.id}
                 onClick={() => togglePid(pid.id)}
+                title={st === "na" ? pidErrors[pid.id] || "Not supported on this vehicle" : pid.description}
                 className={`flex items-center justify-between rounded-lg border px-3 py-2 text-left text-xs transition cursor-pointer ${
                   active
                     ? "border-sky-500/50 bg-sky-500/10 text-slate-100"
-                    : "border-slate-800 bg-slate-950/60 text-slate-400 hover:border-slate-700"
+                    : st === "na"
+                      ? "border-slate-800/70 bg-slate-950/40 text-slate-500 hover:border-slate-700"
+                      : "border-slate-800 bg-slate-950/60 text-slate-400 hover:border-slate-700"
                 }`}
               >
                 <div className="flex items-center gap-2 min-w-0">
@@ -331,9 +466,21 @@ export function LiveDataPanel({ vin, onNotify }: LiveDataPanelProps) {
                   />
                   <span className="truncate font-medium">{pid.name}</span>
                 </div>
-                <span className="font-mono text-[10px] text-slate-500 ml-2 shrink-0">
-                  {pid.module} • {pid.unit}
-                </span>
+                <div className="flex items-center gap-1.5 ml-2 shrink-0">
+                  {st === "ok" && (
+                    <span className="rounded bg-emerald-500/15 border border-emerald-500/30 px-1 py-0.2 text-[9px] font-mono font-semibold text-emerald-300">
+                      OK
+                    </span>
+                  )}
+                  {st === "na" && (
+                    <span className="rounded bg-amber-500/10 border border-amber-500/25 px-1 py-0.2 text-[9px] font-mono text-amber-400">
+                      N/A
+                    </span>
+                  )}
+                  <span className="font-mono text-[10px] text-slate-500">
+                    {pid.module} • {pid.unit}
+                  </span>
+                </div>
               </button>
             );
           })}
