@@ -26,6 +26,20 @@ STANDARD_FORD_MODULES: dict[int, tuple[str, str, str]] = {
     0x754: ("TCU", "Telematic Control Unit Module", "HS-CAN"),
     0x791: ("TRM", "Trailer Module", "HS-CAN"),
     0x725: ("WACM", "Wireless Accessory Charging Module", "HS-CAN"),
+    0x734: ("HCM", "Headlamp Control Module", "HS-CAN"),
+    0x761: ("TCCM", "Transfer Case Control Module", "HS-CAN"),
+    0x721: ("VDM", "Vehicle Dynamics Control Module", "HS-CAN"),
+    0x797: ("SASM", "Steering Angle Sensor Module", "HS-CAN"),
+    0x7C5: ("SECM", "Steering Effort Control Module", "HS-CAN"),
+    0x7C1: ("CMR", "Camera Module Rear (Driver Status Monitor)", "HS-CAN"),
+    0x7E4: ("BECM", "Battery Energy Control Module", "HS-CAN"),
+    0x746: ("DCDC", "Direct Current/Direct Current Converter Module", "HS-CAN"),
+    0x6F1: ("DCACA", "Direct Current/Alternating Current Converter Module A", "HS-CAN"),
+    0x7C7: ("ACCM", "Air Conditioning Control Module", "HS-CAN"),
+    0x750: ("PACM", "Pedestrian Alert Control Module", "HS-CAN"),
+    0x6F2: ("SODCMC", "Side Obstacle Detection Control Module C", "HS-CAN"),
+    0x6F3: ("SODCMD", "Side Obstacle Detection Control Module D", "HS-CAN"),
+    0x6F6: ("LCDMA", "Lighting Driver Control Module A", "HS-CAN"),
     # MS-CAN (125 kbps) / HS2-CAN (500 kbps on pins 3 & 11 for 2018+ / Next-Gen Ford)
     0x740: ("DDM", "Driver Door Module", "MS-CAN"),
     0x741: ("PDM", "Passenger Door Module", "MS-CAN"),
@@ -38,6 +52,12 @@ STANDARD_FORD_MODULES: dict[int, tuple[str, str, str]] = {
     0x751: ("RTM", "Radio Transceiver Module", "MS-CAN"),
     0x765: ("OCS", "Occupant Classification System Module", "HS2-CAN"),
     0x732: ("GSM", "Gear Shift Module", "HS2-CAN"),
+    0x783: ("DSP", "Audio Digital Signal Processing Module", "HS2-CAN"),
+    0x731: ("RFA", "Remote Function Actuator", "HS2-CAN"),
+    0x712: ("SCMG", "Driver Multi-Contour Seat Module", "HS2-CAN"),
+    0x713: ("SCMH", "Passenger Multi-Contour Seat Module", "HS2-CAN"),
+    0x6D1: ("UCIM", "Upfitter Customization Interface Module", "HS2-CAN"),
+    0x6E3: ("FHCM", "Front Hatch Control Module", "HS2-CAN"),
 }
 
 # Optional UDS DID used by the standalone simulator to advertise dynamic uploaded As-Built block tables
