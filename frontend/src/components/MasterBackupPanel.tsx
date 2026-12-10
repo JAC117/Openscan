@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { api } from "../api/client";
 import type { DiscoveredModule, MasterBackup } from "../types/openscan";
+import { formatDateTime } from "../utils/datetime";
 
 interface MasterBackupPanelProps {
   modules: DiscoveredModule[];
@@ -136,7 +137,7 @@ export function MasterBackupPanel({
               <div className="mt-0.5 text-[11px] font-mono text-slate-400">
                 VIN: {activeReport.vin} • {activeReport.module_count} modules •{" "}
                 {activeReport.total_blocks} blocks •{" "}
-                {new Date(activeReport.timestamp).toLocaleString()}
+                {formatDateTime(activeReport.timestamp)}
               </div>
             </div>
 
@@ -232,7 +233,7 @@ export function MasterBackupPanel({
                   <div className="font-mono font-medium text-slate-200">{item.zip_filename}</div>
                   <div className="text-[11px] text-slate-500">
                     {item.module_count} modules • {item.total_blocks} blocks •{" "}
-                    {new Date(item.timestamp).toLocaleString()}
+                    {formatDateTime(item.timestamp)}
                   </div>
                 </div>
                 <a

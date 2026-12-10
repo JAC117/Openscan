@@ -209,11 +209,13 @@ export interface DtcScanResponse {
   scanned_modules: string[];
   total_count: number;
   dtcs: DtcRecord[];
+  failed_modules?: string[];
 }
 
 export interface DtcClearResponse {
   cleared_modules: string[];
   remaining_dtcs: DtcRecord[];
+  failed_modules?: string[];
 }
 
 export interface PidDefinition {

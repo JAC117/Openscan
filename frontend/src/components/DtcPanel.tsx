@@ -11,6 +11,7 @@ import { api } from "../api/client";
 import type { DtcRecord } from "../types/openscan";
 
 interface DtcPanelProps {
+  writeEnabled: boolean;
   onNotify: (kind: "info" | "success" | "error", text: string) => void;
 }
 
@@ -20,9 +21,10 @@ const SEVERITY_BADGE: Record<string, string> = {
   stored: "bg-sky-500/15 text-sky-300 border-sky-500/30",
 };
 
-export function DtcPanel({ onNotify }: DtcPanelProps) {
+export function DtcPanel({ writeEnabled, onNotify }: DtcPanelProps) {
   const [dtcs, setDtcs] = useState<DtcRecord[]>([]);
   const [scannedModules, setScannedModules] = useState<string[]>([]);
+  const [failedModules, setFailedModules] = useState<string[]>([]);
   const [moduleFilter, setModuleFilter] = useState<string>("ALL");
   const [busy, setBusy] = useState(false);
 
@@ -32,9 +34,12 @@ export function DtcPanel({ onNotify }: DtcPanelProps) {
       const res = await api.scanDtcs();
       setDtcs(res.dtcs);
       setScannedModules(res.scanned_modules);
+      setFailedModules(res.failed_modules ?? []);
       onNotify(
         res.total_count === 0 ? "success" : "info",
-        `DTC Scan complete across ${res.scanned_modules.length} module(s): ${res.total_count} fault code(s) found.`
+        `DTC Scan complete across ${res.scanned_modules.length} module(s): ${res.total_count} fault code(s) found.${
+          res.failed_modules?.length ? ` ${res.failed_modules.length} module(s) did not respond.` : ""
+        }`
       );
     } catch (err) {
       onNotify("error", err instanceof Error ? err.message : "DTC scan failed");
@@ -49,6 +54,10 @@ export function DtcPanel({ onNotify }: DtcPanelProps) {
   }, []);
 
   const handleClear = async (module?: string) => {
+    if (!writeEnabled) {
+      onNotify("error", "Unlock Write Mode in the top bar before clearing DTCs.");
+      return;
+    }
     try {
       setBusy(true);
       const res = await api.clearDtcs(module);
@@ -56,12 +65,17 @@ export function DtcPanel({ onNotify }: DtcPanelProps) {
         // Re-scan all so remaining list reflects full vehicle state
         const full = await api.scanDtcs();
         setDtcs(full.dtcs);
+        setScannedModules(full.scanned_modules);
+        setFailedModules(full.failed_modules ?? []);
       } else {
         setDtcs(res.remaining_dtcs);
       }
+      const failedClear = res.failed_modules ?? [];
       onNotify(
-        "success",
-        `Cleared DTCs on ${res.cleared_modules.join(", ")} via UDS 0x14 FF FF FF.`
+        failedClear.length > 0 ? "error" : "success",
+        `Cleared DTCs on ${res.cleared_modules.join(", ") || "no modules"} via UDS 0x14 FF FF FF.${
+          failedClear.length > 0 ? ` Failed to clear: ${failedClear.join(", ")}.` : ""
+        }`
       );
     } catch (err) {
       onNotify("error", err instanceof Error ? err.message : "Failed to clear DTCs");
@@ -86,6 +100,11 @@ export function DtcPanel({ onNotify }: DtcPanelProps) {
             <strong className={dtcs.length > 0 ? "text-amber-300" : "text-emerald-400"}>
               {dtcs.length} DTC{dtcs.length === 1 ? "" : "s"}
             </strong>
+            {!writeEnabled && dtcs.length > 0 && (
+              <span className="ml-2 text-amber-400">
+                • Unlock Write Mode to clear DTCs
+              </span>
+            )}
           </p>
         </div>
 
@@ -115,7 +134,8 @@ export function DtcPanel({ onNotify }: DtcPanelProps) {
 
           <button
             onClick={() => void handleClear(moduleFilter === "ALL" ? undefined : moduleFilter)}
-            disabled={busy || visibleDtcs.length === 0}
+            disabled={busy || !writeEnabled || visibleDtcs.length === 0}
+            title={writeEnabled ? "Clear diagnostic trouble codes via UDS 0x14" : "Unlock Write Mode in the top bar to clear DTCs"}
             className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/15 px-3 text-xs font-semibold text-rose-200 hover:bg-rose-500/25 disabled:opacity-40 cursor-pointer"
           >
             <Trash2 className="h-3.5 w-3.5" />
@@ -123,6 +143,22 @@ export function DtcPanel({ onNotify }: DtcPanelProps) {
           </button>
         </div>
       </div>
+
+      {failedModules.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/[0.07] px-4 py-3 text-xs">
+          <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
+          <strong className="text-amber-200">No response from {failedModules.length} module(s):</strong>
+          {failedModules.map((mod) => (
+            <span
+              key={mod}
+              className="rounded border border-amber-500/30 bg-slate-950 px-1.5 py-0.5 font-mono text-[11px] font-bold text-amber-200"
+            >
+              {mod}
+            </span>
+          ))}
+          <span className="text-slate-400">Their fault memory was not read, so DTCs may be missing.</span>
+        </div>
+      )}
 
       {/* DTC List */}
       {visibleDtcs.length === 0 ? (
@@ -132,7 +168,9 @@ export function DtcPanel({ onNotify }: DtcPanelProps) {
             No Diagnostic Trouble Codes Present
           </div>
           <p className="text-xs text-slate-400">
-            All scanned HS-CAN, HS2-CAN, and MS-CAN modules report clean fault memory.
+            {failedModules.length > 0
+              ? "Modules that responded report clean fault memory."
+              : "All scanned HS-CAN, HS2-CAN, and MS-CAN modules report clean fault memory."}
           </p>
         </div>
       ) : (
@@ -169,8 +207,9 @@ export function DtcPanel({ onNotify }: DtcPanelProps) {
 
                 <button
                   onClick={() => void handleClear(dtc.module)}
-                  disabled={busy}
-                  className="rounded border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] text-slate-300 hover:bg-slate-700 cursor-pointer"
+                  disabled={busy || !writeEnabled}
+                  title={writeEnabled ? `Clear DTCs on ${dtc.module}` : "Unlock Write Mode in the top bar to clear DTCs"}
+                  className="rounded border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] text-slate-300 hover:bg-slate-700 disabled:opacity-40 cursor-pointer"
                 >
                   Clear {dtc.module}
                 </button>

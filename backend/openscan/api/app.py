@@ -49,8 +49,10 @@ def create_app(backup_dir: Path | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         session.set_event_loop(asyncio.get_running_loop())
-        yield
-        session.disconnect()
+        try:
+            yield
+        finally:
+            session.shutdown()
 
     app = FastAPI(
         title="Openscan API",
@@ -259,6 +261,8 @@ def create_app(backup_dir: Path | None = None) -> FastAPI:
     def clear_dtcs(module: str | None = None) -> DtcClearResponse:
         try:
             return session.clear_dtcs(module_acronym=module)
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except RuntimeError as exc:
@@ -314,8 +318,11 @@ def create_app(backup_dir: Path | None = None) -> FastAPI:
                 await websocket.send_json(item)
             while True:
                 item = await queue.get()
+                if item is None:
+                    await websocket.close()
+                    break
                 await websocket.send_json(item)
-        except WebSocketDisconnect:
+        except (WebSocketDisconnect, RuntimeError):
             pass
         finally:
             session.unsubscribe_bus_monitor(queue)
@@ -328,8 +335,11 @@ def create_app(backup_dir: Path | None = None) -> FastAPI:
             await websocket.send_json(snapshot)
             while True:
                 item = await queue.get()
+                if item is None:
+                    await websocket.close()
+                    break
                 await websocket.send_json(item)
-        except WebSocketDisconnect:
+        except (WebSocketDisconnect, RuntimeError):
             pass
         finally:
             session.unsubscribe_progress(queue)

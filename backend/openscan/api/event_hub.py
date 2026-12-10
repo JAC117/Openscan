@@ -36,27 +36,48 @@ class SessionEventHub:
             queues = list(self._ws_queues)
         if not queues:
             return
+        loop = self._loop
         for queue in queues:
-            if self._loop and self._loop.is_running():
-                self._loop.call_soon_threadsafe(self._enqueue_nowait, queue, payload)
+            if loop and loop.is_running():
+                try:
+                    loop.call_soon_threadsafe(self._enqueue_nowait, queue, payload)
+                except RuntimeError:
+                    pass
             else:
                 self._enqueue_nowait(queue, payload)
 
     @staticmethod
-    def _enqueue_nowait(queue: asyncio.Queue[dict[str, Any]], item: dict[str, Any]) -> None:
+    def _enqueue_nowait(queue: asyncio.Queue[dict[str, Any] | None], item: dict[str, Any] | None) -> None:
         try:
             queue.put_nowait(item)
         except asyncio.QueueFull:
             pass
 
     @staticmethod
-    def _enqueue_latest(queue: asyncio.Queue[dict[str, Any]], item: dict[str, Any]) -> None:
+    def _enqueue_latest(queue: asyncio.Queue[dict[str, Any] | None], item: dict[str, Any] | None) -> None:
         try:
             while queue.full():
                 queue.get_nowait()
             queue.put_nowait(item)
         except Exception:
             pass
+
+    def shutdown(self) -> None:
+        """Signal all open bus-monitor and progress WebSocket loops to close cleanly."""
+        loop = self._loop
+        self._loop = None
+        with self._frames_lock:
+            frame_queues = list(self._ws_queues)
+        with self._progress_lock:
+            progress_queues = list(self._progress_ws_queues)
+        for queue in (*frame_queues, *progress_queues):
+            if loop and loop.is_running():
+                try:
+                    loop.call_soon_threadsafe(self._enqueue_latest, queue, None)
+                except RuntimeError:
+                    pass
+            else:
+                self._enqueue_latest(queue, None)
 
     def update_progress(
         self,
@@ -92,9 +113,13 @@ class SessionEventHub:
             queues = list(self._progress_ws_queues)
         if not queues:
             return
+        loop = self._loop
         for queue in queues:
-            if self._loop and self._loop.is_running():
-                self._loop.call_soon_threadsafe(self._enqueue_latest, queue, payload)
+            if loop and loop.is_running():
+                try:
+                    loop.call_soon_threadsafe(self._enqueue_latest, queue, payload)
+                except RuntimeError:
+                    pass
             else:
                 self._enqueue_latest(queue, payload)
 
@@ -105,25 +130,25 @@ class SessionEventHub:
         with self._progress_lock:
             return OperationProgressOut(**self._progress)
 
-    def subscribe_progress(self) -> tuple[dict[str, Any], asyncio.Queue[dict[str, Any]]]:
-        queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=32)
+    def subscribe_progress(self) -> tuple[dict[str, Any], asyncio.Queue[dict[str, Any] | None]]:
+        queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue(maxsize=32)
         with self._progress_lock:
             self._progress_ws_queues.add(queue)
             snapshot = dict(self._progress)
         return snapshot, queue
 
-    def unsubscribe_progress(self, queue: asyncio.Queue[dict[str, Any]]) -> None:
+    def unsubscribe_progress(self, queue: asyncio.Queue[dict[str, Any] | None]) -> None:
         with self._progress_lock:
             self._progress_ws_queues.discard(queue)
 
-    def subscribe_bus_monitor(self) -> tuple[list[dict[str, Any]], asyncio.Queue[dict[str, Any]]]:
-        queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=200)
+    def subscribe_bus_monitor(self) -> tuple[list[dict[str, Any]], asyncio.Queue[dict[str, Any] | None]]:
+        queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue(maxsize=200)
         with self._frames_lock:
             self._ws_queues.add(queue)
             history = list(self._frame_history)
         return history, queue
 
-    def unsubscribe_bus_monitor(self, queue: asyncio.Queue[dict[str, Any]]) -> None:
+    def unsubscribe_bus_monitor(self, queue: asyncio.Queue[dict[str, Any] | None]) -> None:
         with self._frames_lock:
             self._ws_queues.discard(queue)
 

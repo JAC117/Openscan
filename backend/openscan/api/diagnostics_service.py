@@ -41,15 +41,19 @@ class DiagnosticsService:
     def scan_dtcs(self, module_acronym: str | None = None) -> DtcScanResponse:
         with self._session._lock:
             adapter, uds, profile = self._session._require_connected()
-            target_modules = (
-                [m for m in profile.modules if m.acronym.upper() == module_acronym.upper()]
-                if module_acronym
-                else list(profile.modules)
-            )
+            if module_acronym:
+                target_modules = [
+                    m for m in profile.modules if m.acronym.upper() == module_acronym.upper()
+                ]
+            elif self._session.discovered:
+                target_modules = [m for m in profile.modules if m.acronym in self._session.discovered]
+            else:
+                target_modules = list(profile.modules)
             if module_acronym and not target_modules:
                 raise KeyError(f"Module {module_acronym} not found in profile {profile.id}")
 
             scanned: list[str] = []
+            failed: list[str] = []
             all_dtcs: list[DtcRecordOut] = []
             for bus in ("HS-CAN", "HS2-CAN", "MS-CAN"):
                 bus_mods = [m for m in target_modules if m.bus == bus]
@@ -63,26 +67,37 @@ class DiagnosticsService:
                         decoded = self._session.dtc_dict.decode_uds_0x59_02(mod.acronym, raw_records)
                         all_dtcs.extend(DtcRecordOut(**asdict(d)) for d in decoded)
                     except Exception:
+                        failed.append(mod.acronym)
                         continue
 
             return DtcScanResponse(
                 scanned_modules=scanned,
                 total_count=len(all_dtcs),
                 dtcs=all_dtcs,
+                failed_modules=failed,
             )
 
     def clear_dtcs(self, module_acronym: str | None = None) -> DtcClearResponse:
         with self._session._lock:
             adapter, uds, profile = self._session._require_connected()
-            target_modules = (
-                [m for m in profile.modules if m.acronym.upper() == module_acronym.upper()]
-                if module_acronym
-                else list(profile.modules)
-            )
+            if not self._session.write_enabled:
+                raise PermissionError(
+                    "Clearing DTCs is blocked: Openscan is in Read-Only Mode. "
+                    "Unlock Write Mode before clearing fault memory."
+                )
+            if module_acronym:
+                target_modules = [
+                    m for m in profile.modules if m.acronym.upper() == module_acronym.upper()
+                ]
+            elif self._session.discovered:
+                target_modules = [m for m in profile.modules if m.acronym in self._session.discovered]
+            else:
+                target_modules = list(profile.modules)
             if module_acronym and not target_modules:
                 raise KeyError(f"Module {module_acronym} not found in profile {profile.id}")
 
             cleared: list[str] = []
+            failed_clear: list[str] = []
             for bus in ("HS-CAN", "HS2-CAN", "MS-CAN"):
                 bus_mods = [m for m in target_modules if m.bus == bus]
                 if not bus_mods:
@@ -93,10 +108,15 @@ class DiagnosticsService:
                         uds.clear_diagnostic_information(mod.tx_id, mod.rx_id, 0xFFFFFF)
                         cleared.append(mod.acronym)
                     except Exception:
+                        failed_clear.append(mod.acronym)
                         continue
 
             rescan = self.scan_dtcs(module_acronym=module_acronym)
-            return DtcClearResponse(cleared_modules=cleared, remaining_dtcs=rescan.dtcs)
+            return DtcClearResponse(
+                cleared_modules=cleared,
+                remaining_dtcs=rescan.dtcs,
+                failed_modules=failed_clear,
+            )
 
     def list_live_pids(self) -> list[PidDefinitionOut]:
         with self._session._lock:

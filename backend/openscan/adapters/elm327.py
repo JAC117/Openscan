@@ -182,7 +182,12 @@ class Elm327StnAdapter(TransportAdapter):
             if time.monotonic() >= deadline:
                 break
 
-        raw = b"".join(chunks).decode("ascii", errors="ignore")
+        raw_bytes = b"".join(chunks)
+        if not raw_bytes.endswith(b">"):
+            raise TimeoutError(
+                f"Adapter did not return a '>' prompt for {cmd!r} (got {raw_bytes!r})"
+            )
+        raw = raw_bytes.decode("ascii", errors="ignore")
         return raw.replace("\r", "\n").replace(">", "").strip()
 
     def _probe_serial_baudrate(self) -> tuple[Any, int, str]:
@@ -245,33 +250,37 @@ class Elm327StnAdapter(TransportAdapter):
         )
 
     def connect(self) -> None:
-        if "://" in self.port:
-            self._serial = serial.serial_for_url(
-                self.port,
-                baudrate=self.baudrate,
-                timeout=self.timeout,
-            )
-            self._firmware = self._send_at("ATZ", wait=0.4) or "ELM327"
-        else:
-            ser, detected_baud, ati_resp = self._probe_serial_baudrate()
-            self._serial = ser
-            self.baudrate = detected_baud
-            # Full reset with generous wait for real hardware reboot
-            atz_resp = self._send_at("ATZ", wait=0.9)
-            self._firmware = (atz_resp or ati_resp or "ELM327").splitlines()[0].strip()
+        try:
+            if "://" in self.port:
+                self._serial = serial.serial_for_url(
+                    self.port,
+                    baudrate=self.baudrate,
+                    timeout=self.timeout,
+                )
+                self._firmware = self._send_at("ATZ", wait=0.4) or "ELM327"
+            else:
+                ser, detected_baud, ati_resp = self._probe_serial_baudrate()
+                self._serial = ser
+                self.baudrate = detected_baud
+                # Full reset with generous wait for real hardware reboot
+                atz_resp = self._send_at("ATZ", wait=0.9)
+                self._firmware = (atz_resp or ati_resp or "ELM327").splitlines()[0].strip()
 
-        self._is_stn = False
-        self._user1_mscan_configured = False
-        for init_cmd in ("ATE0", "ATL0", "ATS0", "ATH1", "ATAL", "ATCAF1", "ATSP6"):
-            self._send_at(init_cmd)
+            self._is_stn = False
+            self._user1_mscan_configured = False
+            for init_cmd in ("ATE0", "ATL0", "ATS0", "ATH1", "ATAL", "ATCAF1", "ATSP6"):
+                self._send_at(init_cmd)
 
-        # Probe for STN11xx / STN2120 (OBDLink EX / vLinker FS) for auto MS-CAN & multi-frame TX
-        sti_resp = self._send_at("STI")
-        if "STN" in sti_resp.upper():
-            self._is_stn = True
-            self._firmware = f"{self._firmware} ({sti_resp.splitlines()[0].strip()})"
-            # Enable automatic ISO-TP multi-frame TX segmentation on STN11xx/STN2120
-            self._send_at("STCSEGT1")
+            # Probe for STN11xx / STN2120 (OBDLink EX / vLinker FS) for auto MS-CAN & multi-frame TX
+            sti_resp = self._send_at("STI")
+            if "STN" in sti_resp.upper():
+                self._is_stn = True
+                self._firmware = f"{self._firmware} ({sti_resp.splitlines()[0].strip()})"
+                # Enable automatic ISO-TP multi-frame TX segmentation on STN11xx/STN2120
+                self._send_at("STCSEGT1")
+        except BaseException:
+            self.disconnect()
+            raise
 
         self._connected = True
         self._current_bus = "HS-CAN"

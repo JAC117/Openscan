@@ -327,6 +327,11 @@ class DiagnosticSessionManager:
             self.diagnostics.reset_caches()
             return self._refresh_status_snapshot()
 
+    def shutdown(self) -> None:
+        """Release all WebSocket subscribers and disconnect adapter for clean process exit."""
+        self.events.shutdown()
+        self.disconnect()
+
     def set_write_enabled(self, enabled: bool) -> ConnectionStatus:
         with self._lock:
             if not self.adapter or not self.adapter.connected:
@@ -609,7 +614,8 @@ class DiagnosticSessionManager:
                 if matched_profile is None and detected_vin:
                     matched_profile = self.db.match_profile_by_vin(detected_vin)
 
-                self.vin = detected_vin or (matched_profile.sample_vin if matched_profile else "UNKNOWN")
+                # Never fabricate a profile's sample_vin as the live vehicle's VIN
+                self.vin = detected_vin or "UNKNOWN"
                 if matched_profile is not None:
                     self.active_profile = VehicleProfile(
                         id=matched_profile.id,

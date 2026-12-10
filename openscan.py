@@ -14,6 +14,7 @@ import argparse
 import os
 from pathlib import Path
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -141,13 +142,45 @@ def main() -> int:
         args.host,
         "--port",
         str(port),
+        "--timeout-graceful-shutdown",
+        "5",
     ]
+    proc = subprocess.Popen(cmd, cwd=str(BACKEND_DIR))
+
+    def _stop_child(signum: int | None = None) -> None:
+        if proc.poll() is not None:
+            return
+        if os.name == "nt":
+            proc.terminate()
+        else:
+            sig = signal.SIGINT if signum == signal.SIGINT else signal.SIGTERM
+            proc.send_signal(sig)
+
+    if hasattr(signal, "SIGTERM"):
+        signal.signal(signal.SIGTERM, lambda signum, _frame: _stop_child(signum))
+
     try:
-        proc = subprocess.run(cmd, cwd=str(BACKEND_DIR))
-        return proc.returncode
-    except KeyboardInterrupt:
-        print("\n[Openscan] Shutting down cleanly.")
-        return 0
+        while True:
+            try:
+                rc = proc.wait()
+                return 0 if rc in (-signal.SIGTERM, -signal.SIGINT) else rc
+            except KeyboardInterrupt:
+                _stop_child(signal.SIGINT)
+                print("\n[Openscan] Shutting down cleanly.")
+                try:
+                    proc.wait(timeout=10)
+                except (subprocess.TimeoutExpired, KeyboardInterrupt):
+                    proc.kill()
+                    proc.wait()
+                return 0
+    finally:
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
 
 
 if __name__ == "__main__":

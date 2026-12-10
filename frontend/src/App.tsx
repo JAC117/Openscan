@@ -464,7 +464,7 @@ export function App() {
 
               {workspaceMode === "dtcs" && (
                 <div className="flex-1 overflow-y-auto p-5">
-                  <DtcPanel onNotify={showToast} />
+                  <DtcPanel writeEnabled={connection.write_enabled} onNotify={showToast} />
                 </div>
               )}
 

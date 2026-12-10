@@ -238,11 +238,13 @@ class DtcScanResponse(BaseModel):
     scanned_modules: list[str]
     total_count: int
     dtcs: list[DtcRecordOut]
+    failed_modules: list[str] = []
 
 
 class DtcClearResponse(BaseModel):
     cleared_modules: list[str]
     remaining_dtcs: list[DtcRecordOut]
+    failed_modules: list[str] = []
 
 
 class PidDefinitionOut(BaseModel):

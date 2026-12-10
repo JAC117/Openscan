@@ -42,13 +42,16 @@ export function useOpenscanWebSockets() {
     const wsUrl = `${protocol}//${window.location.host}/ws/bus-monitor`;
     let socket: WebSocket | null = null;
     let closed = false;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
     const connectWs = () => {
       socket = new WebSocket(wsUrl);
       socket.onopen = () => setWsConnected(true);
       socket.onclose = () => {
         setWsConnected(false);
-        if (!closed) setTimeout(connectWs, 2000);
+        if (!closed) {
+          reconnectTimer = setTimeout(connectWs, 2000);
+        }
       };
       socket.onmessage = (event) => {
         try {
@@ -63,6 +66,7 @@ export function useOpenscanWebSockets() {
     connectWs();
     return () => {
       closed = true;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
       socket?.close();
     };
   }, []);
@@ -73,11 +77,14 @@ export function useOpenscanWebSockets() {
     const wsUrl = `${protocol}//${window.location.host}/ws/progress`;
     let socket: WebSocket | null = null;
     let closed = false;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
     const connectWs = () => {
       socket = new WebSocket(wsUrl);
       socket.onclose = () => {
-        if (!closed) setTimeout(connectWs, 2000);
+        if (!closed) {
+          reconnectTimer = setTimeout(connectWs, 2000);
+        }
       };
       socket.onmessage = (event) => {
         try {
@@ -92,6 +99,7 @@ export function useOpenscanWebSockets() {
     connectWs();
     return () => {
       closed = true;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
       socket?.close();
     };
   }, []);

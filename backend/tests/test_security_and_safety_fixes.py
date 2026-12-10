@@ -311,3 +311,108 @@ def test_elm327_fc_wait_enters_and_aborts_atma_cleanly() -> None:
     assert fake_serial.read_until_calls == [b"\r", b">"]
     assert fake_serial.timeout == 2.0
 
+
+def test_elm327_send_at_raises_on_missing_prompt_and_connect_closes_port(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class _BrokenSerial:
+        def __init__(self, reply: bytes) -> None:
+            self.reply = reply
+            self.closed = False
+            self.timeout = 0.2
+
+        def reset_input_buffer(self) -> None:
+            pass
+
+        def write(self, _b: bytes) -> int:
+            return len(_b)
+
+        def flush(self) -> None:
+            pass
+
+        def read_until(self, _t: bytes = b">") -> bytes:
+            out = self.reply
+            self.reply = b""
+            return out
+
+        def close(self) -> None:
+            self.closed = True
+
+    adapter = Elm327StnAdapter(port="socket://127.0.0.1:9999", timeout=0.1)
+    adapter._serial = _BrokenSerial(b"partial without prompt")
+    with pytest.raises(TimeoutError, match="prompt"):
+        adapter._send_at("ATZ", max_total_wait=0.05)
+
+    fake = _BrokenSerial(b"")
+    monkeypatch.setattr("openscan.adapters.elm327.serial.serial_for_url", lambda *a, **k: fake)
+    adapter2 = Elm327StnAdapter(port="socket://127.0.0.1:9999", timeout=0.1)
+    with pytest.raises(TimeoutError):
+        adapter2.connect()
+    assert fake.closed and not adapter2.connected
+
+
+def test_asbuilt_write_rolls_back_full_dids_on_mid_write_failure(
+    tmp_path: Path, standalone_sim_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = create_app(backup_dir=tmp_path / "backups")
+    with TestClient(app) as client:
+        assert client.post(
+            "/api/v1/connection/connect",
+            json={"adapter_type": "elm327", "port": standalone_sim_url},
+        ).status_code == 200
+        assert client.post("/api/v1/vehicle/scan").status_code == 200
+        assert client.post("/api/v1/connection/safety", json={"write_enabled": True}).status_code == 200
+
+        bcm_before = client.get("/api/v1/modules/BCM/asbuilt").json()
+        blocks_before = {b["block"]: b["data_hex"] for b in bcm_before["blocks"]}
+        # Pick two blocks with distinct DIDs so the 2nd DID triggers rollback of the 1st DID
+        seen_dids: set[str] = set()
+        picked: list[str] = []
+        for b in bcm_before["blocks"]:
+            if b["did"] not in seen_dids:
+                seen_dids.add(b["did"])
+                picked.append(b["block"])
+            if len(picked) == 2:
+                break
+        first_label, second_label = picked
+        # Flip first byte on both blocks (two distinct DIDs)
+        mod_first = f"{(int(blocks_before[first_label][:2], 16) ^ 0x01):02X}" + blocks_before[first_label][2:]
+        mod_second = f"{(int(blocks_before[second_label][:2], 16) ^ 0x01):02X}" + blocks_before[second_label][2:]
+
+        session = app.state.session
+        assert session.uds is not None
+        orig_write = session.uds.write_data_by_identifier
+        write_calls = {"count": 0}
+
+        def _fail_second_write(tx_id: int, rx_id: int, did: int, data: bytes) -> None:
+            write_calls["count"] += 1
+            if write_calls["count"] == 2:
+                raise RuntimeError("Simulated CAN bus drop on 2nd DID")
+            return orig_write(tx_id, rx_id, did, data)
+
+        monkeypatch.setattr(session.uds, "write_data_by_identifier", _fail_second_write)
+        res = client.post(
+            "/api/v1/modules/BCM/asbuilt/write",
+            json={"blocks": {first_label: mod_first, second_label: mod_second}, "reset_module": False},
+        )
+        assert res.status_code == 400
+        assert "restored pre-write DID data" in res.json()["detail"]
+
+        # Verify first block was rolled back to its exact original bytes on the ECU!
+        bcm_after = client.get("/api/v1/modules/BCM/asbuilt").json()
+        blocks_after = {b["block"]: b["data_hex"] for b in bcm_after["blocks"]}
+        assert blocks_after[first_label] == blocks_before[first_label]
+        assert blocks_after[second_label] == blocks_before[second_label]
+
+
+def test_event_hub_shutdown_wakes_all_websocket_queues(tmp_path: Path) -> None:
+    app = create_app(backup_dir=tmp_path / "backups")
+    session = app.state.session
+    _, bus_q = session.subscribe_bus_monitor()
+    _, prog_q = session.subscribe_progress()
+
+    session.shutdown()
+    assert bus_q.get_nowait() is None
+    assert prog_q.get_nowait() is None
+
+

@@ -21,6 +21,7 @@ from ..asbuilt.formats import diff_asbuilt, parse_asbuilt_auto, serialize_abt
 from ..database.loader import AsBuiltBlockDefinition, ModuleDefinition
 from ..protocols.uds import (
     RESET_KEY_OFF_ON,
+    SESSION_DEFAULT,
     SESSION_EXTENDED,
     UdsClient,
     UdsNegativeResponseError,
@@ -425,8 +426,8 @@ class AsBuiltService:
             if not changed_blocks:
                 raise ValueError("No As-Built changes detected to write")
 
-            # 1. Mandatory automatic pre-write .abt backup
-            vin = s.vin or profile.sample_vin
+            # 1. Mandatory automatic pre-write .abt backup (never fabricate profile.sample_vin)
+            vin = s.vin or "UNKNOWN"
             backup_meta: BackupMetadata = s.backups.save_backup(
                 vin=vin,
                 module_acronym=mod.acronym,
@@ -437,6 +438,7 @@ class AsBuiltService:
             # 2. Group changed lines by DID, reassemble complete DID payloads, and verify live DID length
             merged = {**live, **changed_blocks}
             dids_to_write: dict[int, bytes] = {}
+            original_dids: dict[int, bytes] = {}
             by_did: dict[int, list[AsBuiltBlockDefinition]] = {}
             for blk in mod.asbuilt_blocks:
                 by_did.setdefault(blk.did, []).append(blk)
@@ -461,16 +463,33 @@ class AsBuiltService:
                             f"({len(live_did_raw)} bytes)"
                         )
                     dids_to_write[blk_def.did] = full_payload
+                    original_dids[blk_def.did] = live_did_raw
 
             # 3. Enter Extended Diagnostic Session (0x10 0x03) and write DIDs (0x2E) with S3 TesterPresent keep-alive
             uds.diagnostic_session_control(mod.tx_id, mod.rx_id, SESSION_EXTENDED)
             last_keepalive = time.monotonic()
 
-            for did, full_payload in dids_to_write.items():
-                if time.monotonic() - last_keepalive >= 2.5:
-                    uds.tester_present(mod.tx_id, mod.rx_id)
-                    last_keepalive = time.monotonic()
-                uds.write_data_by_identifier(mod.tx_id, mod.rx_id, did, full_payload)
+            attempted_dids: list[int] = []
+            try:
+                for did, full_payload in dids_to_write.items():
+                    if time.monotonic() - last_keepalive >= 2.5:
+                        uds.tester_present(mod.tx_id, mod.rx_id)
+                        last_keepalive = time.monotonic()
+                    attempted_dids.append(did)
+                    uds.write_data_by_identifier(mod.tx_id, mod.rx_id, did, full_payload)
+            except Exception as exc:
+                rollback_errors = self._rollback_dids(mod, uds, attempted_dids, original_dids)
+                msg = (
+                    f"As-Built write failed ({exc}); restored pre-write DID data "
+                    f"(backup {backup_meta.backup_id})."
+                )
+                if rollback_errors:
+                    msg += (
+                        " Rollback incomplete for DID(s): "
+                        + ", ".join(f"0x{d:04X}" for d in rollback_errors)
+                        + "."
+                    )
+                raise RuntimeError(msg) from exc
 
             written_labels = sorted(changed_blocks.keys())
 
@@ -526,6 +545,34 @@ class AsBuiltService:
                 updated_module=updated,
             )
 
+    @staticmethod
+    def _rollback_dids(
+        mod: ModuleDefinition,
+        uds: UdsClient,
+        dids: list[int],
+        original_dids: dict[int, bytes],
+    ) -> list[int]:
+        """Best-effort per-DID restore using full pre-write DID payloads (multi-line DID safe)."""
+        failed: list[int] = []
+        try:
+            uds.diagnostic_session_control(mod.tx_id, mod.rx_id, SESSION_EXTENDED)
+        except Exception:
+            pass
+        for did in dids:
+            orig_payload = original_dids.get(did)
+            if orig_payload is None:
+                failed.append(did)
+                continue
+            try:
+                uds.write_data_by_identifier(mod.tx_id, mod.rx_id, did, orig_payload)
+            except Exception:
+                failed.append(did)
+        try:
+            uds.diagnostic_session_control(mod.tx_id, mod.rx_id, SESSION_DEFAULT)
+        except Exception:
+            pass
+        return failed
+
     def export_module_abt(self, acronym: str) -> tuple[str, str]:
         s = self._session
         with s._lock:
@@ -546,7 +593,7 @@ class AsBuiltService:
                     progress_op="backup_export",
                     progress_title=f"Exporting {mod.acronym} Backup (.abt)",
                 )
-                vin = s.vin or profile.sample_vin
+                vin = s.vin or "UNKNOWN"
                 content = serialize_abt(live, vin=vin, module_acronym=mod.acronym)
                 filename = f"{vin}_{mod.acronym}.abt"
                 return filename, content
@@ -670,7 +717,7 @@ class AsBuiltService:
             ]
             total_mods = len(ordered_modules)
 
-            vin = s.vin or profile.sample_vin
+            vin = s.vin or "UNKNOWN"
             payloads: list[tuple[MasterBackupModuleResult, dict[str, bytes] | None]] = []
             total_lines_saved = 0
 

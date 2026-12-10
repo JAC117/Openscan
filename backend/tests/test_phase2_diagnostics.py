@@ -40,6 +40,10 @@ def test_phase2_dtc_livedata_and_procedures_api(
         codes = {d["full_code"] for d in dtc_data["dtcs"]}
         assert {"B10F1-14", "B1D00-15", "U0140-00", "B11E5-13", "B1A01-13"} == codes
 
+        # 2a. Clearing DTCs is blocked in Read-Only Mode
+        assert client.post("/api/v1/dtcs/clear?module=BCM").status_code == 403
+        assert client.post("/api/v1/connection/safety", json={"write_enabled": True}).status_code == 200
+
         # 2. Clear BCM DTCs only and verify MS-CAN/IPC DTCs remain
         clear_bcm = client.post("/api/v1/dtcs/clear?module=BCM")
         assert clear_bcm.status_code == 200
@@ -53,6 +57,8 @@ def test_phase2_dtc_livedata_and_procedures_api(
         clear_all = client.post("/api/v1/dtcs/clear")
         assert clear_all.status_code == 200
         assert clear_all.json()["remaining_dtcs"] == []
+
+        assert client.post("/api/v1/connection/safety", json={"write_enabled": False}).status_code == 200
 
         # 4. Mode 22 Live Data PIDs
         pids_resp = client.get("/api/v1/live-data/pids")

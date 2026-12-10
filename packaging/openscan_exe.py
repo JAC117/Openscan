@@ -89,6 +89,7 @@ def main() -> int:
             port=port,
             log_level="info",
             access_log=False,
+            timeout_graceful_shutdown=5,
         )
         return 0
     except KeyboardInterrupt:

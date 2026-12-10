@@ -85,7 +85,13 @@ def main() -> int:
 
     ui_app = create_simulator_app(server)
     try:
-        uvicorn.run(ui_app, host=args.host, port=args.ui_port, log_level="warning")
+        uvicorn.run(
+            ui_app,
+            host=args.host,
+            port=args.ui_port,
+            log_level="warning",
+            timeout_graceful_shutdown=5,
+        )
     except KeyboardInterrupt:
         pass
     finally:
