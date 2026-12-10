@@ -84,13 +84,20 @@ def test_everest_master_backup_evaluated_parameters() -> None:
     assert len(everest.modules) == 29
 
     total_params = sum(len(m.parameters) for m in everest.modules)
-    assert total_params >= 53
+    assert total_params >= 850
 
     # Spot-check key Plain-English parameters evaluated from MNARXXMAWR0000001 Master Backup & FORScan dumps
     expected_values = [
         ("BCM", "everest_double_honk", "726-63-02", 0x01),
         ("BCM", "everest_bambi_mode", "726-39-02", 0x00),
-        ("BCM", "everest_drl_with_turn_signal", "726-27-01", 0x01),
+        ("BCM", "everest_fog_auto_cancel", "726-39-02", 0x01),
+        ("BCM", "everest_drl_with_turn_signal", "726-38-02", 0x02),
+        ("BCM", "everest_auto_lock_vehicle", "726-19-02", 0x01),
+        ("BCM", "everest_auto_relock_vehicle", "726-20-01", 0x01),
+        ("BCM", "everest_global_open_close", "726-22-01", 0x01),
+        ("BCM", "everest_headlight_switch_ign_on", "726-74-01", 0x00),
+        ("BCM", "everest_approach_detection_aux", "726-45-01", 0x00),
+        ("BCM", "everest_bcm_power_point_feature", "726-57-01", 0x01),
         ("BCM", "everest_remote_start_duration", "726-25-01", 0x02),
         ("BCM", "everest_ahb", "726-36-01", 0x00),
         ("BCM", "everest_ahb_fast_step", "726-36-01", 0x1B),
@@ -101,14 +108,29 @@ def test_everest_master_backup_evaluated_parameters() -> None:
         ("BCM", "everest_tire_circ_low", "726-15-02", 0x6B),
         ("APIM", "everest_apim_splash", "7D0-03-01", 0x01),
         ("APIM", "everest_apim_cameras_at_speed", "7D0-01-01", 0xFC),
+        ("APIM", "everest_apim_auto_relock_menu", "7D0-09-01", 0x00),
+        ("APIM", "everest_apim_auto_lock_menu", "7D0-09-01", 0x01),
+        ("APIM", "everest_apim_approach_detection_menu", "7D0-09-01", 0x00),
+        ("APIM", "everest_apim_silent_mode_control", "7D0-09-02", 0x01),
+        ("APIM", "everest_apim_trail_turn_assist", "7D0-02-01", 0x01),
+        ("APIM", "everest_apim_turn_signal_views", "7D0-02-03", 0x01),
         ("IPC", "everest_ipc_beltminder", "720-01-01", 0x00),
         ("IPC", "everest_ipc_fuel_tank_low", "720-03-01", 0x20),
         ("IPC", "everest_ipc_awd_power_gauge", "720-07-01", 0x08),
-        ("IPC", "everest_ipc_temps", "720-07-01", 0x0D),
+        ("IPC", "everest_ipc_temps", "720-07-01", 0x03),
+        ("IPC", "everest_ipc_trans_temp_gauge", "720-07-01", 0x03),
+        ("IPC", "everest_ipc_silent_mode_control", "720-04-01", 0x01),
+        ("IPC", "everest_ipc_tpms_tire_temp", "720-11-01", 0x01),
+        ("IPC", "everest_ipc_air_filter_minder", "720-10-02", 0x00),
         ("IPMA", "everest_ipma_arch_lf_low", "706-25-01", 0xB0),
+        ("IPMA", "everest_ipma_lka_ign_strategy", "706-02-01", 0x03),
+        ("IPMA", "everest_ipma_trailer_side_view", "706-01-02", 0x03),
+        ("HVAC", "everest_hvac_humidity_sensor", "733-01-02", 0x01),
+        ("ABS", "everest_abs_trail_turn_assist", "760-03-01", 0x00),
         ("DDM", "everest_ddm_autofold", "740-03-16", 0x00),
         ("PDM", "everest_pdm_autofold", "741-03-16", 0x00),
         ("SCCM", "everest_sccm_turn_flashes", "724-01-01", 0x03),
+        ("SCCM", "everest_sccm_hsw_temp", "724-06-01", 0x0B),
     ]
     for mod_acr, param_id, expected_block, expected_val in expected_values:
         mod = everest.get_module(mod_acr)

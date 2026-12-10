@@ -332,9 +332,9 @@ def test_real_hardware_full_did_sweep_and_large_ipma_block(tmp_path: Path) -> No
             assert mod_results["IPMA"]["status"] == "saved"
             assert mod_results["IPMA"]["block_count"] == 209
 
-            # APIM on HS2-CAN swept beyond starter YAML (15 starter + 2 extra = 17 lines)
+            # APIM on HS2-CAN swept beyond starter YAML (18 starter + 2 extra = 20 lines)
             assert mod_results["APIM"]["status"] == "saved"
-            assert mod_results["APIM"]["block_count"] == 17
+            assert mod_results["APIM"]["block_count"] == 20
 
             # BCM merged starter blocks + extra probed blocks -> > 60 lines
             assert mod_results["BCM"]["status"] == "saved"
