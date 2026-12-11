@@ -100,12 +100,14 @@ class IsoTpReassembler:
 
         if pci_type == PCI_CONSECUTIVE_FRAME:
             if self._expected_len is None:
-                raise ValueError("Unexpected ISO-TP Consecutive Frame before First Frame")
+                # ISO 15765-2 receiver resync: discard orphan CF, await a new First Frame
+                self.reset()
+                return None, False
             seq = frame_data[0] & 0x0F
             if seq != self._next_seq:
-                raise ValueError(
-                    f"ISO-TP sequence mismatch: expected {self._next_seq}, got {seq}"
-                )
+                # Sequence mismatch: resync per ISO 15765-2 — drop partial message, await fresh FF
+                self.reset()
+                return None, False
             self._next_seq = (self._next_seq + 1) & 0x0F
             remaining = self._expected_len - len(self._buffer)
             take = min(remaining, len(frame_data) - 1)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import threading
 import time
 from typing import Any, Callable
 
@@ -156,6 +157,7 @@ class Elm327StnAdapter(TransportAdapter):
         self._is_stn: bool = False
         self._user1_mscan_configured: bool = False
         self._active_pair: tuple[int, int] | None = None
+        self._io_lock = threading.RLock()
 
     def _send_at(self, cmd: str, wait: float = 0.05, max_total_wait: float | None = None) -> str:
         if self._serial is None:
@@ -250,6 +252,10 @@ class Elm327StnAdapter(TransportAdapter):
         )
 
     def connect(self) -> None:
+        with self._io_lock:
+            self._connect_unlocked()
+
+    def _connect_unlocked(self) -> None:
         try:
             if "://" in self.port:
                 self._serial = serial.serial_for_url(
@@ -287,6 +293,10 @@ class Elm327StnAdapter(TransportAdapter):
         self._active_pair = None
 
     def disconnect(self) -> None:
+        with self._io_lock:
+            self._disconnect_unlocked()
+
+    def _disconnect_unlocked(self) -> None:
         if self._serial is not None:
             try:
                 self._serial.close()
@@ -296,6 +306,10 @@ class Elm327StnAdapter(TransportAdapter):
         self._active_pair = None
 
     def set_bus(self, bus: str) -> None:
+        with self._io_lock:
+            self._set_bus_unlocked(bus)
+
+    def _set_bus_unlocked(self, bus: str) -> None:
         if not self._connected:
             raise RuntimeError("Adapter not connected")
         if bus not in ("HS-CAN", "HS2-CAN", "MS-CAN"):
@@ -507,6 +521,10 @@ class Elm327StnAdapter(TransportAdapter):
             self._send_at("ATCAF1")
 
     def send_isotp(self, tx_id: int, rx_id: int, payload: bytes, timeout: float = 2.0) -> bytes:
+        with self._io_lock:
+            return self._send_isotp_unlocked(tx_id, rx_id, payload, timeout=timeout)
+
+    def _send_isotp_unlocked(self, tx_id: int, rx_id: int, payload: bytes, timeout: float = 2.0) -> bytes:
         if not self._connected:
             raise RuntimeError("Adapter not connected")
 
@@ -532,6 +550,10 @@ class Elm327StnAdapter(TransportAdapter):
                 self._serial.timeout = old_timeout
 
     def receive_isotp(self, tx_id: int, rx_id: int, timeout: float = 5.0) -> bytes:
+        with self._io_lock:
+            return self._receive_isotp_unlocked(tx_id, rx_id, timeout=timeout)
+
+    def _receive_isotp_unlocked(self, tx_id: int, rx_id: int, timeout: float = 5.0) -> bytes:
         """Listen for a deferred ISO-TP response (after NRC 0x78) using filtered ATMA."""
         if not self._connected or self._serial is None:
             raise RuntimeError("Adapter not connected")

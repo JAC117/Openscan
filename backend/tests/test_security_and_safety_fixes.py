@@ -416,3 +416,76 @@ def test_event_hub_shutdown_wakes_all_websocket_queues(tmp_path: Path) -> None:
     assert prog_q.get_nowait() is None
 
 
+def test_master_backup_zip_rejects_manifest_path_traversal(tmp_path: Path) -> None:
+    import json
+    from openscan.asbuilt.backup import BackupManager
+
+    mgr = BackupManager(root_dir=tmp_path / "backups")
+    secret = tmp_path / "secret.txt"
+    secret.write_text("TOP_SECRET", encoding="utf-8")
+
+    master_dir = tmp_path / "backups" / "VIN123" / "master_20261211"
+    master_dir.mkdir(parents=True, exist_ok=True)
+    (master_dir / "manifest.json").write_text(
+        json.dumps({"zip_filename": "../../../secret.txt"}),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="outside its directory"):
+        mgr.get_master_backup_zip("VIN123/master_20261211")
+
+
+def test_isotp_reassembler_resyncs_on_orphan_cf_and_seq_mismatch() -> None:
+    from openscan.protocols.isotp import IsoTpReassembler, segment_isotp
+
+    reassembler = IsoTpReassembler()
+    # 1. Orphan CF before any FF should reset cleanly, not raise
+    assert reassembler.feed(bytes([0x21, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF, 0x00])) == (None, False)
+
+    # 2. Mid-stream sequence mismatch should discard partial transfer and recover on fresh FF
+    payload = b"\x62\xDE\x00" + bytes(range(12))
+    frames = segment_isotp(payload)
+    assert reassembler.feed(frames[0]) == (None, True)
+    bad_cf = bytes([0x25]) + frames[1][1:]  # expected seq 1, got 5
+    assert reassembler.feed(bad_cf) == (None, False)
+
+    # 3. Subsequent clean transfer succeeds completely
+    completed = None
+    for f in frames:
+        completed, _ = reassembler.feed(f)
+    assert completed == payload
+
+
+def test_socketcan_receive_isotp_skips_malformed_frames(monkeypatch: pytest.MonkeyPatch) -> None:
+    from openscan.adapters import socketcan as sc_mod
+
+    class _DummyMsg:
+        def __init__(self, arbitration_id: int, data: bytes, is_extended_id: bool = False) -> None:
+            self.arbitration_id = arbitration_id
+            self.data = data
+            self.is_extended_id = is_extended_id
+
+    class _DummyBus:
+        def __init__(self) -> None:
+            self._rx = [
+                _DummyMsg(0x72E, b""),  # malformed empty frame -> ValueError in feed()
+                _DummyMsg(0x72E, bytes([0x40, 0x01, 0x02])),  # unknown PCI 0x4 -> ValueError
+                _DummyMsg(0x72E, bytes([0x04, 0x62, 0xDE, 0x00, 0xAA])),  # valid SF response
+            ]
+
+        def recv(self, timeout: float = 0.05):
+            return self._rx.pop(0) if self._rx else None
+
+        def send(self, msg: _DummyMsg) -> None:
+            pass
+
+    monkeypatch.setattr(sc_mod, "can", SimpleNamespace(Message=_DummyMsg))
+    adapter = SocketCanAdapter(channel="vcan0")
+    adapter._connected = True
+    adapter._bus = _DummyBus()
+
+    resp = adapter.receive_isotp(0x726, 0x72E, timeout=0.5)
+    assert resp == bytes([0x62, 0xDE, 0x00, 0xAA])
+
+
+

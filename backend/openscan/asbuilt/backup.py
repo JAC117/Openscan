@@ -288,7 +288,9 @@ class BackupManager:
             raise FileNotFoundError(f"Master backup not found: {master_id}")
         raw = json.loads(manifest.read_text(encoding="utf-8"))
         zip_name = raw["zip_filename"]
-        zip_path = resolved_dir / zip_name
+        zip_path = (resolved_dir / zip_name).resolve()
+        if zip_path == resolved_dir or not zip_path.is_relative_to(resolved_dir):
+            raise ValueError("Master backup manifest references a path outside its directory")
         if not zip_path.exists():
             raise FileNotFoundError(f"Master backup archive missing: {zip_name}")
         return zip_name, zip_path.read_bytes()

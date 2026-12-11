@@ -212,23 +212,24 @@ class DiagnosticSessionManager:
     # --- Connection & Safety Mode Lifecycle ---
 
     def _refresh_status_snapshot(self) -> ConnectionStatus:
-        if not self.adapter or not self.adapter.connected:
-            snap = ConnectionStatus(connected=False, write_enabled=False)
-        else:
-            info = self.adapter.info()
-            snap = ConnectionStatus(
-                connected=True,
-                adapter_type=self.adapter.adapter_type,
-                adapter_name=info.get("name"),
-                firmware=info.get("firmware"),
-                current_bus=self.adapter.current_bus,
-                write_enabled=self.write_enabled,
-                profile_id=self.active_profile.id if self.active_profile else None,
-                vehicle_name=self.active_profile.display_name if self.active_profile else None,
-                vin=self.vin,
-            )
-        with self._status_lock:
-            self._status_snapshot = snap
+        with self._lock:
+            if not self.adapter or not self.adapter.connected:
+                snap = ConnectionStatus(connected=False, write_enabled=False)
+            else:
+                info = self.adapter.info()
+                snap = ConnectionStatus(
+                    connected=True,
+                    adapter_type=self.adapter.adapter_type,
+                    adapter_name=info.get("name"),
+                    firmware=info.get("firmware"),
+                    current_bus=self.adapter.current_bus,
+                    write_enabled=self.write_enabled,
+                    profile_id=self.active_profile.id if self.active_profile else None,
+                    vehicle_name=self.active_profile.display_name if self.active_profile else None,
+                    vin=self.vin,
+                )
+            with self._status_lock:
+                self._status_snapshot = snap
         return snap
 
     def status(self) -> ConnectionStatus:
@@ -347,9 +348,10 @@ class DiagnosticSessionManager:
             return self._refresh_status_snapshot()
 
     def _require_adapter(self) -> tuple[TransportAdapter, UdsClient]:
-        if not self.adapter or not self.adapter.connected or not self.uds:
-            raise RuntimeError("No active adapter connection")
-        return self.adapter, self.uds
+        with self._lock:
+            if not self.adapter or not self.adapter.connected or not self.uds:
+                raise RuntimeError("No active adapter connection")
+            return self.adapter, self.uds
 
     def _require_connected(self) -> tuple[TransportAdapter, UdsClient, VehicleProfile]:
         adapter, uds = self._require_adapter()
@@ -620,6 +622,11 @@ class DiagnosticSessionManager:
 
                 if matched_profile is None and detected_vin:
                     matched_profile = self.db.match_profile_by_vin(detected_vin)
+
+                # Abort if the connection was replaced or dropped mid-scan so we
+                # never publish results gathered against a stale adapter.
+                if self.adapter is not adapter or not adapter.connected:
+                    raise RuntimeError("Adapter disconnected during vehicle scan")
 
                 # Never fabricate a profile's sample_vin as the live vehicle's VIN
                 self.vin = detected_vin or "UNKNOWN"

@@ -139,7 +139,10 @@ class SocketCanAdapter(TransportAdapter):
             if rx_msg is None or rx_msg.arbitration_id != rx_id:
                 continue
             raw = bytes(rx_msg.data)
-            completed, needs_fc = reassembler.feed(raw)
+            try:
+                completed, needs_fc = reassembler.feed(raw)
+            except ValueError:
+                continue
             self._emit_frame(
                 direction="RX",
                 can_id=rx_id,

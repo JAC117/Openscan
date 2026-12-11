@@ -127,8 +127,9 @@ class UdsClient:
         *,
         max_pending: int = 10,
         pending_timeout: float = 5.0,
+        timeout: float = 5.0,
     ) -> bytes:
-        response = self.adapter.send_isotp(tx_id, rx_id, payload)
+        response = self.adapter.send_isotp(tx_id, rx_id, payload, timeout=timeout)
         pending_count = 0
         while (
             response
@@ -162,9 +163,11 @@ class UdsClient:
     def ecu_reset(self, tx_id: int, rx_id: int, reset_type: int = RESET_KEY_OFF_ON) -> bytes:
         return self._request(tx_id, rx_id, bytes([SID_ECU_RESET, reset_type]))
 
-    def read_data_by_identifier(self, tx_id: int, rx_id: int, did: int) -> bytes:
+    def read_data_by_identifier(
+        self, tx_id: int, rx_id: int, did: int, timeout: float = 5.0
+    ) -> bytes:
         req = bytes([SID_READ_DATA_BY_IDENTIFIER, (did >> 8) & 0xFF, did & 0xFF])
-        resp = self._request(tx_id, rx_id, req)
+        resp = self._request(tx_id, rx_id, req, timeout=timeout)
         if len(resp) < 3 or ((resp[1] << 8) | resp[2]) != did:
             raise RuntimeError(f"UDS ReadDataByIdentifier DID mismatch for 0x{did:04X}")
         return resp[3:]
