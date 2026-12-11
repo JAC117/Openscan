@@ -9,6 +9,8 @@ import type {
   DtcScanResponse,
   LiveDataSampleResponse,
   MasterBackup,
+  MasterRestoreExecuteResponse,
+  MasterRestorePreviewResponse,
   ModuleAsBuilt,
   OperationProgress,
   ParseFileResponse,
@@ -130,12 +132,33 @@ export const api = {
       `/api/v1/procedures/${encodeURIComponent(procedureId)}/run`,
       { method: "POST" }
     ),
-  // Automatic Master Backup
+  // Automatic Master Backup & Restore
   runMasterBackup: () =>
     apiFetch<MasterBackup>("/api/v1/backups/master/run", { method: "POST" }),
   listMasterBackups: () => apiFetch<MasterBackup[]>("/api/v1/backups/master"),
   masterBackupDownloadUrl: (masterId: string) =>
     `/api/v1/backups/master/${encodeURI(masterId)}/download`,
+  previewMasterRestore: (payload: {
+    master_id?: string;
+    zip_base64?: string;
+    zip_filename?: string;
+  }) =>
+    apiFetch<MasterRestorePreviewResponse>("/api/v1/backups/master/restore/preview", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  executeMasterRestore: (payload: {
+    master_id?: string;
+    zip_base64?: string;
+    zip_filename?: string;
+    mode: "full" | "partial";
+    modules: string[];
+    reset_modules: boolean;
+  }) =>
+    apiFetch<MasterRestoreExecuteResponse>("/api/v1/backups/master/restore/execute", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
   // Session Change Log
   getChangeLog: () => apiFetch<SessionChangeLogResponse>("/api/v1/changelog"),
   saveChangeLog: (notes = "", format: "txt" | "json" = "txt") =>

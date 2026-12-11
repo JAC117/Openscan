@@ -35,6 +35,8 @@ export function ProgressModal({ progress }: ProgressModalProps) {
 
   const Icon =
     progress.operation === "master_backup" ||
+    progress.operation === "master_restore" ||
+    progress.operation === "backup_restore_preview" ||
     progress.operation === "backup_export" ||
     progress.operation === "backup_compare" ||
     progress.operation === "backup_load"
@@ -112,7 +114,11 @@ export function ProgressModal({ progress }: ProgressModalProps) {
                     ? `${progress.blocks_read} modules found`
                     : progress.operation === "pid_scan"
                       ? `${progress.blocks_read} PIDs responding`
-                      : `${progress.blocks_read} blocks read`}
+                      : progress.operation === "master_restore"
+                        ? `${progress.blocks_read} blocks restored`
+                        : progress.operation === "backup_restore_preview"
+                          ? `${progress.blocks_read} diffs found`
+                          : `${progress.blocks_read} blocks read`}
                 </span>
               )}
             </div>

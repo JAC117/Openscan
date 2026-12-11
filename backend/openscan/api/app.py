@@ -29,6 +29,10 @@ from .models import (
     LiveDataSampleRequest,
     LiveDataSampleResponse,
     MasterBackupOut,
+    MasterRestoreExecuteRequest,
+    MasterRestoreExecuteResponse,
+    MasterRestorePreviewRequest,
+    MasterRestorePreviewResponse,
     ModuleAsBuiltResponse,
     OperationProgressOut,
     ParseFileRequest,
@@ -220,6 +224,37 @@ def create_app(backup_dir: Path | None = None) -> FastAPI:
     @app.get("/api/v1/backups/master", response_model=list[MasterBackupOut])
     def list_master_backups() -> list[MasterBackupOut]:
         return session.list_master_backups()
+
+    @app.post("/api/v1/backups/master/restore/preview", response_model=MasterRestorePreviewResponse)
+    def preview_master_restore(req: MasterRestorePreviewRequest) -> MasterRestorePreviewResponse:
+        try:
+            return session.preview_master_restore(
+                master_id=req.master_id,
+                zip_base64=req.zip_base64,
+                zip_filename=req.zip_filename,
+            )
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except (ValueError, RuntimeError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/v1/backups/master/restore/execute", response_model=MasterRestoreExecuteResponse)
+    def execute_master_restore(req: MasterRestoreExecuteRequest) -> MasterRestoreExecuteResponse:
+        try:
+            return session.execute_master_restore(
+                master_id=req.master_id,
+                zip_base64=req.zip_base64,
+                zip_filename=req.zip_filename,
+                mode=req.mode,
+                modules=req.modules,
+                reset_modules=req.reset_modules,
+            )
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except (ValueError, RuntimeError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.get("/api/v1/backups/master/{master_id:path}/download")
     def download_master_backup(master_id: str) -> Response:

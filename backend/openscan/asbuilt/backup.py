@@ -294,3 +294,112 @@ class BackupManager:
         if not zip_path.exists():
             raise FileNotFoundError(f"Master backup archive missing: {zip_name}")
         return zip_name, zip_path.read_bytes()
+
+    @staticmethod
+    def parse_master_backup_zip(
+        zip_bytes: bytes,
+        *,
+        source_filename: str = "Master_Backup.zip",
+        max_entries: int = 200,
+        max_uncompressed_bytes: int = 16 * 1024 * 1024,
+    ) -> tuple[str, str | None, list[dict[str, object]]]:
+        """Extract module As-Built block maps from a Master Backup .zip archive.
+
+        Works with both Openscan Master Backup zips (containing manifest.json) and
+        generic FORScan .abt zip archives. Returns (source_label, backup_vin, modules)
+        where each module item has keys: acronym, filename, blocks (dict[str, bytes]),
+        and optional tx_id (int | None).
+        """
+        import io
+        from .checksum import parse_block_label
+        from .formats import parse_asbuilt_auto
+
+        try:
+            zf = zipfile.ZipFile(io.BytesIO(zip_bytes), "r")
+        except zipfile.BadZipFile as exc:
+            raise ValueError(f"Invalid .zip archive: {source_filename}") from exc
+
+        with zf:
+            infos = [i for i in zf.infolist() if not i.is_dir()]
+            if len(infos) > max_entries:
+                raise ValueError(f"Zip archive contains too many files ({len(infos)} > {max_entries})")
+            total_size = sum(i.file_size for i in infos)
+            if total_size > max_uncompressed_bytes:
+                raise ValueError("Zip archive exceeds maximum uncompressed size limit (16 MB)")
+
+            # Map basename -> ZipInfo for manifest lookup
+            by_name: dict[str, zipfile.ZipInfo] = {}
+            for info in infos:
+                by_name[info.filename] = info
+                by_name[Path(info.filename).name] = info
+
+            backup_vin: str | None = None
+            manifest_entries: list[tuple[str, str]] = []  # (acronym, filename)
+            manifest_info = by_name.get("manifest.json")
+            if manifest_info is not None:
+                try:
+                    raw_manifest = json.loads(zf.read(manifest_info).decode("utf-8"))
+                    mv = raw_manifest.get("vin")
+                    if isinstance(mv, str) and mv.strip():
+                        backup_vin = mv.strip()
+                    for m in raw_manifest.get("modules", []):
+                        if m.get("status") == "saved" and m.get("filename") and m.get("acronym"):
+                            manifest_entries.append((str(m["acronym"]).upper(), str(m["filename"])))
+                except Exception:
+                    manifest_entries = []
+
+            extracted: list[dict[str, object]] = []
+            seen_files: set[str] = set()
+
+            def _parse_entry(info: zipfile.ZipInfo, acronym_hint: str | None = None) -> None:
+                nonlocal backup_vin
+                fname = Path(info.filename).name
+                if fname in seen_files:
+                    return
+                seen_files.add(fname)
+                text = zf.read(info).decode("utf-8", errors="replace")
+                parsed = parse_asbuilt_auto(text, filename=fname)
+                if not parsed.blocks:
+                    return
+                if not backup_vin and parsed.vin:
+                    backup_vin = parsed.vin
+                blocks = {b.label: b.data for b in parsed.blocks}
+                first_tx: int | None = None
+                try:
+                    first_tx = parse_block_label(parsed.blocks[0].label).module_id
+                except Exception:
+                    first_tx = None
+                extracted.append(
+                    {
+                        "acronym": acronym_hint,
+                        "filename": fname,
+                        "blocks": blocks,
+                        "tx_id": first_tx,
+                    }
+                )
+
+            for acr, fname in manifest_entries:
+                info = by_name.get(fname)
+                if info is not None:
+                    _parse_entry(info, acronym_hint=acr)
+
+            # Also parse any remaining .abt/.ab files in the archive (supports raw FORScan zips)
+            for info in infos:
+                lower = info.filename.lower()
+                if lower.endswith((".abt", ".ab")) and not Path(info.filename).name.startswith("."):
+                    _parse_entry(info, acronym_hint=None)
+
+            if not extracted:
+                raise ValueError(
+                    f"No valid As-Built (.abt / .ab) module files found inside {source_filename}"
+                )
+
+            return source_filename, backup_vin, extracted
+
+    def load_master_backup_archive(
+        self, master_id: str
+    ) -> tuple[str, str | None, list[dict[str, object]]]:
+        """Load and parse all module .abt payloads from a stored Master Backup."""
+        zip_name, zip_bytes = self.get_master_backup_zip(master_id)
+        return self.parse_master_backup_zip(zip_bytes, source_filename=zip_name)
+

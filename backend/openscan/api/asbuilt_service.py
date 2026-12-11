@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 from dataclasses import asdict
 import time
 from typing import TYPE_CHECKING, Any
@@ -18,6 +19,7 @@ from ..asbuilt.checksum import (
     parse_hex_string,
 )
 from ..asbuilt.formats import diff_asbuilt, parse_asbuilt_auto, serialize_abt
+from ..database.ford_modules import STANDARD_FORD_MODULES
 from ..database.loader import AsBuiltBlockDefinition, ModuleDefinition
 from ..protocols.uds import (
     RESET_KEY_OFF_ON,
@@ -38,6 +40,10 @@ from .models import (
     DecodedParameter,
     MasterBackupModuleResultOut,
     MasterBackupOut,
+    MasterRestoreExecuteResponse,
+    MasterRestoreModulePreviewOut,
+    MasterRestoreModuleResultOut,
+    MasterRestorePreviewResponse,
     ModuleAsBuiltResponse,
     ParameterOptionOut,
     ParsedBlockOut,
@@ -857,3 +863,403 @@ class AsBuiltService:
 
     def download_master_backup_zip(self, master_id: str) -> tuple[str, bytes]:
         return self._session.backups.get_master_backup_zip(master_id)
+
+    def _load_restore_source(
+        self,
+        *,
+        master_id: str | None = None,
+        zip_base64: str | None = None,
+        zip_filename: str | None = None,
+    ) -> tuple[str, str | None, list[dict[str, Any]]]:
+        s = self._session
+        if master_id:
+            source_label, backup_vin, raw_entries = s.backups.load_master_backup_archive(master_id)
+        elif zip_base64:
+            try:
+                raw_bytes = base64.b64decode(zip_base64, validate=True)
+            except Exception as exc:
+                raise ValueError("Invalid base64-encoded .zip backup payload") from exc
+            source_label, backup_vin, raw_entries = s.backups.parse_master_backup_zip(
+                raw_bytes,
+                source_filename=(zip_filename or "Master_Backup.zip").strip() or "Master_Backup.zip",
+            )
+        else:
+            raise ValueError("Provide either master_id or zip_base64 to restore a backup")
+
+        assert s.active_profile is not None
+        profile = s.active_profile
+        by_tx = {m.tx_id: m for m in profile.modules}
+        online_set = set(s.discovered.keys()) if s.discovered else {m.acronym for m in profile.modules}
+
+        resolved_by_acronym: dict[str, dict[str, Any]] = {}
+        for item in raw_entries:
+            acr_hint = item.get("acronym")
+            tx_id = item.get("tx_id")
+            fname = str(item.get("filename") or "")
+            blocks = dict(item["blocks"])  # type: ignore[arg-type]
+
+            mod_def: ModuleDefinition | None = None
+            if isinstance(acr_hint, str) and acr_hint:
+                mod_def = profile.get_module(acr_hint)
+            if mod_def is None and isinstance(tx_id, int):
+                mod_def = by_tx.get(tx_id)
+
+            if mod_def is not None:
+                acronym = mod_def.acronym
+                name = mod_def.name
+                bus = mod_def.bus
+                online = acronym in online_set
+            elif isinstance(tx_id, int) and tx_id in STANDARD_FORD_MODULES:
+                acronym, name, bus = STANDARD_FORD_MODULES[tx_id]
+                online = False
+            else:
+                acronym = (
+                    str(acr_hint).upper()
+                    if isinstance(acr_hint, str) and acr_hint
+                    else (f"0x{tx_id:03X}" if isinstance(tx_id, int) else fname.split(".")[0].upper())
+                )
+                name = f"Module {acronym}"
+                bus = "HS-CAN"
+                online = False
+
+            existing = resolved_by_acronym.get(acronym)
+            if existing is None:
+                resolved_by_acronym[acronym] = {
+                    "acronym": acronym,
+                    "name": name,
+                    "bus": bus,
+                    "filename": fname or None,
+                    "online": online,
+                    "mod_def": mod_def,
+                    "blocks": blocks,
+                }
+            else:
+                existing["blocks"].update(blocks)
+
+        bus_order = {"HS-CAN": 0, "HS2-CAN": 1, "MS-CAN": 2}
+        ordered = sorted(
+            resolved_by_acronym.values(),
+            key=lambda m: (bus_order.get(m["bus"], 9), m["acronym"]),
+        )
+        return source_label, backup_vin, ordered
+
+    def preview_master_restore(
+        self,
+        *,
+        master_id: str | None = None,
+        zip_base64: str | None = None,
+        zip_filename: str | None = None,
+    ) -> MasterRestorePreviewResponse:
+        """Compare all modules in a Master Backup against the connected vehicle's live state."""
+        s = self._session
+        with s._lock:
+            adapter, _, profile = s._require_connected()
+            if not s.discovered:
+                s.scan_vehicle()
+                assert s.active_profile is not None
+                profile = s.active_profile
+
+            source_label, backup_vin, entries = self._load_restore_source(
+                master_id=master_id,
+                zip_base64=zip_base64,
+                zip_filename=zip_filename,
+            )
+
+            live_vin = s.vin
+            vin_mismatch = bool(
+                backup_vin
+                and live_vin
+                and backup_vin.upper() != "UNKNOWN"
+                and live_vin.upper() != "UNKNOWN"
+                and backup_vin.upper() != live_vin.upper()
+            )
+
+            total = len(entries)
+            previews: list[MasterRestoreModulePreviewOut] = []
+            ready_count = 0
+            total_changed = 0
+
+            s.events.update_progress(
+                operation="backup_restore_preview",
+                title="Analyzing Master Backup for Restore",
+                detail=f"Comparing {total} backup module(s) against live vehicle...",
+                current=0,
+                total=total,
+                percent=0,
+                blocks_read=0,
+            )
+            try:
+                for idx, entry in enumerate(entries, start=1):
+                    acronym: str = entry["acronym"]
+                    name: str = entry["name"]
+                    bus: str = entry["bus"]
+                    backup_blocks: dict[str, bytes] = entry["blocks"]
+                    mod_def: ModuleDefinition | None = entry["mod_def"]
+                    online: bool = bool(entry["online"])
+
+                    s.events.update_progress(
+                        operation="backup_restore_preview",
+                        title="Analyzing Master Backup for Restore",
+                        detail=f"Checking {acronym} ({idx}/{total}) on {bus}...",
+                        current=idx - 1,
+                        total=total,
+                        module=acronym,
+                        bus=bus,
+                        blocks_read=total_changed,
+                    )
+
+                    if not online or mod_def is None:
+                        previews.append(
+                            MasterRestoreModulePreviewOut(
+                                acronym=acronym,
+                                name=name,
+                                bus=bus,
+                                filename=entry["filename"],
+                                online=False,
+                                status="offline",
+                                backup_block_count=len(backup_blocks),
+                                changed_block_count=0,
+                                unchanged_block_count=0,
+                                diffs=[],
+                                error="Module not detected on connected vehicle",
+                            )
+                        )
+                        continue
+
+                    try:
+                        adapter.set_bus(mod_def.bus)
+                        live = self.read_module_live_blocks(mod_def)
+                        # Compare only blocks present on the live module
+                        comparable_backup = {
+                            lbl: data for lbl, data in backup_blocks.items() if lbl in live
+                        }
+                        proposed = {**live, **comparable_backup}
+                        diffs = diff_asbuilt(live, proposed)
+                        changed_n = len(diffs)
+                        unchanged_n = max(0, len(comparable_backup) - changed_n)
+                        status: Any = "ready" if changed_n > 0 else "up_to_date"
+                        if changed_n > 0:
+                            ready_count += 1
+                            total_changed += changed_n
+                        previews.append(
+                            MasterRestoreModulePreviewOut(
+                                acronym=acronym,
+                                name=name,
+                                bus=bus,
+                                filename=entry["filename"],
+                                online=True,
+                                status=status,
+                                backup_block_count=len(backup_blocks),
+                                changed_block_count=changed_n,
+                                unchanged_block_count=unchanged_n,
+                                diffs=[BlockDiffOut(**asdict(d)) for d in diffs],
+                                error=None,
+                            )
+                        )
+                    except Exception as exc:
+                        previews.append(
+                            MasterRestoreModulePreviewOut(
+                                acronym=acronym,
+                                name=name,
+                                bus=bus,
+                                filename=entry["filename"],
+                                online=True,
+                                status="error",
+                                backup_block_count=len(backup_blocks),
+                                changed_block_count=0,
+                                unchanged_block_count=0,
+                                diffs=[],
+                                error=str(exc),
+                            )
+                        )
+
+                return MasterRestorePreviewResponse(
+                    source_label=source_label,
+                    master_id=master_id,
+                    backup_vin=backup_vin,
+                    live_vin=live_vin,
+                    vin_mismatch=vin_mismatch,
+                    total_modules=len(previews),
+                    ready_modules=ready_count,
+                    total_changed_blocks=total_changed,
+                    modules=previews,
+                )
+            finally:
+                s.events.clear_progress()
+
+    def execute_master_restore(
+        self,
+        *,
+        master_id: str | None = None,
+        zip_base64: str | None = None,
+        zip_filename: str | None = None,
+        mode: str = "full",
+        modules: list[str] | None = None,
+        reset_modules: bool = True,
+    ) -> MasterRestoreExecuteResponse:
+        """Restore a full Master Backup or a user-selected subset of modules to the live vehicle.
+
+        Every module write delegates to write_module_asbuilt(), enforcing Write Mode,
+        automatic pre-write backups, live DID length checks, per-DID rollback,
+        readback verification, conditional ECUReset, and Session Change Log recording.
+        """
+        s = self._session
+        with s._lock:
+            _, _, profile = s._require_connected()
+            if not s.write_enabled:
+                raise PermissionError(
+                    "Backup Restore blocked: Openscan is currently in Read-Only Mode. "
+                    "Unlock Write Mode in the top bar before restoring modules."
+                )
+
+            if not s.discovered:
+                s.scan_vehicle()
+                assert s.active_profile is not None
+                profile = s.active_profile
+
+            source_label, _, entries = self._load_restore_source(
+                master_id=master_id,
+                zip_base64=zip_base64,
+                zip_filename=zip_filename,
+            )
+
+            selected_upper = {m.strip().upper() for m in (modules or []) if m.strip()}
+            if mode == "partial":
+                if not selected_upper:
+                    raise ValueError("Select at least one module to restore in Partial Restore mode.")
+                available_acronyms = {e["acronym"].upper() for e in entries}
+                unknown = sorted(selected_upper - available_acronyms)
+                if unknown:
+                    raise ValueError(
+                        f"Requested module(s) not present in backup archive: {', '.join(unknown)}"
+                    )
+                target_entries = [e for e in entries if e["acronym"].upper() in selected_upper]
+            else:
+                target_entries = (
+                    [e for e in entries if e["acronym"].upper() in selected_upper]
+                    if selected_upper
+                    else entries
+                )
+
+            total = len(target_entries)
+            results: list[MasterRestoreModuleResultOut] = []
+            restored_count = 0
+            skipped_count = 0
+            failed_count = 0
+            total_written = 0
+
+            s.events.update_progress(
+                operation="master_restore",
+                title=(
+                    "Restoring Full Vehicle Backup"
+                    if mode == "full"
+                    else f"Restoring {total} Selected Module(s)"
+                ),
+                detail=f"Preparing to restore {total} module(s) from {source_label}...",
+                current=0,
+                total=total,
+                percent=0,
+                blocks_read=0,
+            )
+            try:
+                for idx, entry in enumerate(target_entries, start=1):
+                    acronym: str = entry["acronym"]
+                    name: str = entry["name"]
+                    bus: str = entry["bus"]
+                    backup_blocks: dict[str, bytes] = entry["blocks"]
+                    mod_def: ModuleDefinition | None = entry["mod_def"]
+                    online: bool = bool(entry["online"])
+
+                    s.events.update_progress(
+                        operation="master_restore",
+                        title=(
+                            "Restoring Full Vehicle Backup"
+                            if mode == "full"
+                            else f"Restoring {total} Selected Module(s)"
+                        ),
+                        detail=f"Module {idx}/{total}: restoring {acronym} ({name}) on {bus}...",
+                        current=idx - 1,
+                        total=total,
+                        module=acronym,
+                        bus=bus,
+                        blocks_read=total_written,
+                    )
+
+                    if not online or mod_def is None:
+                        skipped_count += 1
+                        results.append(
+                            MasterRestoreModuleResultOut(
+                                acronym=acronym,
+                                name=name,
+                                bus=bus,
+                                status="skipped",
+                                error="Module offline / not detected on vehicle",
+                            )
+                        )
+                        continue
+
+                    try:
+                        live = self.read_module_live_blocks(mod_def)
+                        # Filter to blocks recognized by this live module
+                        proposed_hex = {
+                            lbl: data.hex().upper()
+                            for lbl, data in backup_blocks.items()
+                            if lbl in live and live[lbl] != data
+                        }
+                        if not proposed_hex:
+                            skipped_count += 1
+                            results.append(
+                                MasterRestoreModuleResultOut(
+                                    acronym=acronym,
+                                    name=name,
+                                    bus=bus,
+                                    status="skipped",
+                                    error="Already matches backup (no differences)",
+                                )
+                            )
+                            continue
+
+                        write_res = self.write_module_asbuilt(
+                            acronym,
+                            proposed_hex,
+                            reset_module=reset_modules,
+                        )
+                        restored_count += 1
+                        total_written += len(write_res.written_blocks)
+                        results.append(
+                            MasterRestoreModuleResultOut(
+                                acronym=acronym,
+                                name=name,
+                                bus=bus,
+                                status="restored",
+                                written_blocks=write_res.written_blocks,
+                                verified=write_res.verified,
+                                module_reset=write_res.module_reset,
+                                backup_id=write_res.backup.backup_id,
+                                error=None if write_res.verified else "Readback verification mismatch",
+                            )
+                        )
+                    except Exception as exc:
+                        failed_count += 1
+                        results.append(
+                            MasterRestoreModuleResultOut(
+                                acronym=acronym,
+                                name=name,
+                                bus=bus,
+                                status="failed",
+                                error=str(exc),
+                            )
+                        )
+
+                return MasterRestoreExecuteResponse(
+                    source_label=source_label,
+                    mode="partial" if mode == "partial" else "full",
+                    restored_count=restored_count,
+                    skipped_count=skipped_count,
+                    failed_count=failed_count,
+                    total_written_blocks=total_written,
+                    modules=results,
+                )
+            finally:
+                s.events.clear_progress()
+

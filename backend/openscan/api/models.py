@@ -379,4 +379,71 @@ class SaveChangeLogResponse(BaseModel):
     content: str
 
 
+# --- Full & Partial Master Backup Restore ---
+
+
+class MasterRestorePreviewRequest(BaseModel):
+    master_id: str | None = None
+    zip_base64: str | None = None
+    zip_filename: str | None = None
+
+
+class MasterRestoreModulePreviewOut(BaseModel):
+    acronym: str
+    name: str
+    bus: str
+    filename: str | None = None
+    online: bool
+    status: Literal["ready", "up_to_date", "offline", "error"]
+    backup_block_count: int
+    changed_block_count: int
+    unchanged_block_count: int
+    diffs: list[BlockDiffOut] = []
+    error: str | None = None
+
+
+class MasterRestorePreviewResponse(BaseModel):
+    source_label: str
+    master_id: str | None = None
+    backup_vin: str | None = None
+    live_vin: str | None = None
+    vin_mismatch: bool = False
+    total_modules: int
+    ready_modules: int
+    total_changed_blocks: int
+    modules: list[MasterRestoreModulePreviewOut]
+
+
+class MasterRestoreExecuteRequest(BaseModel):
+    master_id: str | None = None
+    zip_base64: str | None = None
+    zip_filename: str | None = None
+    mode: Literal["full", "partial"] = "full"
+    modules: list[str] = []
+    reset_modules: bool = True
+
+
+class MasterRestoreModuleResultOut(BaseModel):
+    acronym: str
+    name: str
+    bus: str
+    status: Literal["restored", "skipped", "failed"]
+    written_blocks: list[str] = []
+    verified: bool | None = None
+    module_reset: bool = False
+    backup_id: str | None = None
+    error: str | None = None
+
+
+class MasterRestoreExecuteResponse(BaseModel):
+    source_label: str
+    mode: Literal["full", "partial"]
+    restored_count: int
+    skipped_count: int
+    failed_count: int
+    total_written_blocks: int
+    modules: list[MasterRestoreModuleResultOut]
+
+
+
 

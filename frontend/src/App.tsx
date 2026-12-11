@@ -459,6 +459,7 @@ export function App() {
                 <div className="flex-1 overflow-y-auto p-5">
                   <MasterBackupPanel
                     modules={modules}
+                    writeEnabled={connection.write_enabled}
                     autoBackupOnConnect={autoBackupOnConnect}
                     onToggleAutoBackup={handleToggleAutoBackup}
                     latestRun={latestMasterBackup}
@@ -470,6 +471,15 @@ export function App() {
                           return backed ? { ...m, block_count: backed.block_count } : m;
                         })
                       );
+                    }}
+                    onRestoreCompleted={(restoredAcronyms) => {
+                      refreshChangelogCount();
+                      if (
+                        activeModule &&
+                        restoredAcronyms.includes(activeModule.acronym)
+                      ) {
+                        void loadModule(activeModule.acronym);
+                      }
                     }}
                     onNotify={showToast}
                     onProgressStart={startProgress}

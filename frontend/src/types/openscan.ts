@@ -332,5 +332,54 @@ export interface SaveChangeLogResponse {
   content: string;
 }
 
+export interface MasterRestoreModulePreview {
+  acronym: string;
+  name: string;
+  bus: "HS-CAN" | "HS2-CAN" | "MS-CAN" | string;
+  filename?: string | null;
+  online: boolean;
+  status: "ready" | "up_to_date" | "offline" | "error";
+  backup_block_count: number;
+  changed_block_count: number;
+  unchanged_block_count: number;
+  diffs: BlockDiff[];
+  error?: string | null;
+}
+
+export interface MasterRestorePreviewResponse {
+  source_label: string;
+  master_id?: string | null;
+  backup_vin?: string | null;
+  live_vin?: string | null;
+  vin_mismatch: boolean;
+  total_modules: number;
+  ready_modules: number;
+  total_changed_blocks: number;
+  modules: MasterRestoreModulePreview[];
+}
+
+export interface MasterRestoreModuleResult {
+  acronym: string;
+  name: string;
+  bus: string;
+  status: "restored" | "skipped" | "failed";
+  written_blocks: string[];
+  verified?: boolean | null;
+  module_reset: boolean;
+  backup_id?: string | null;
+  error?: string | null;
+}
+
+export interface MasterRestoreExecuteResponse {
+  source_label: string;
+  mode: "full" | "partial";
+  restored_count: number;
+  skipped_count: number;
+  failed_count: number;
+  total_written_blocks: number;
+  modules: MasterRestoreModuleResult[];
+}
+
+
 
 

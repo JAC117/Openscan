@@ -43,6 +43,8 @@ from .models import (
     DtcScanResponse,
     LiveDataSampleResponse,
     MasterBackupOut,
+    MasterRestoreExecuteResponse,
+    MasterRestorePreviewResponse,
     ModuleAsBuiltResponse,
     OperationProgressOut,
     ParseFileResponse,
@@ -708,6 +710,38 @@ class DiagnosticSessionManager:
 
     def download_master_backup_zip(self, master_id: str) -> tuple[str, bytes]:
         return self.asbuilt.download_master_backup_zip(master_id)
+
+    def preview_master_restore(
+        self,
+        *,
+        master_id: str | None = None,
+        zip_base64: str | None = None,
+        zip_filename: str | None = None,
+    ) -> MasterRestorePreviewResponse:
+        return self.asbuilt.preview_master_restore(
+            master_id=master_id,
+            zip_base64=zip_base64,
+            zip_filename=zip_filename,
+        )
+
+    def execute_master_restore(
+        self,
+        *,
+        master_id: str | None = None,
+        zip_base64: str | None = None,
+        zip_filename: str | None = None,
+        mode: str = "full",
+        modules: list[str] | None = None,
+        reset_modules: bool = True,
+    ) -> MasterRestoreExecuteResponse:
+        return self.asbuilt.execute_master_restore(
+            master_id=master_id,
+            zip_base64=zip_base64,
+            zip_filename=zip_filename,
+            mode=mode,
+            modules=modules,
+            reset_modules=reset_modules,
+        )
 
     # --- Phase 2 Diagnostics Delegation ---
 
