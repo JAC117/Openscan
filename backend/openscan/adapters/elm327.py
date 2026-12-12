@@ -278,12 +278,15 @@ class Elm327StnAdapter(TransportAdapter):
                 self._send_at(init_cmd)
 
             # Probe for STN11xx / STN2120 (OBDLink EX / vLinker FS) for auto MS-CAN & multi-frame TX
+            self._use_stpx = False
             sti_resp = self._send_at("STI")
             if "STN" in sti_resp.upper():
                 self._is_stn = True
                 self._firmware = f"{self._firmware} ({sti_resp.splitlines()[0].strip()})"
                 # Enable automatic ISO-TP multi-frame TX segmentation on STN11xx/STN2120
                 self._send_at("STCSEGT1")
+                # Enable STPX fast-path for short read/diagnostic requests on STN21xx / modern STN firmware
+                self._use_stpx = True
         except BaseException:
             self.disconnect()
             raise
@@ -317,6 +320,8 @@ class Elm327StnAdapter(TransportAdapter):
         if bus == self._current_bus:
             return
 
+        # Reset receive filters before switching buses so stale ATCRA filters never leak
+        self._send_at("ATAR")
         if self._is_stn:
             # STN protocol 33 = HS-CAN (pins 6/14, 500 kbps, 11-bit)
             # STN protocol 53 = pins 3/11 (default 125 kbps MS-CAN); STPBR 500000 switches pins 3/11 to 500 kbps HS2-CAN
@@ -535,6 +540,9 @@ class Elm327StnAdapter(TransportAdapter):
             if self._active_pair != (tx_id, rx_id):
                 self._send_at(f"ATSH{tx_id:03X}")
                 self._send_at(f"ATCRA{rx_id:03X}")
+                if self._is_stn:
+                    self._send_at("STCCFCP")
+                    self._send_at(f"STCAFCP{tx_id:03X},{rx_id:03X}")
                 self._active_pair = (tx_id, rx_id)
 
             if len(payload) > 7 and not self._is_stn:
@@ -542,7 +550,21 @@ class Elm327StnAdapter(TransportAdapter):
             else:
                 hex_payload = payload.hex().upper()
                 self._emit_frame(direction="TX", can_id=tx_id, raw_frame=payload, uds_payload=payload)
-                raw_resp = self._send_at(hex_payload, wait=0.02)
+                can_use_stpx = (
+                    self._is_stn
+                    and getattr(self, "_use_stpx", False)
+                    and len(payload) <= 60
+                    and (not payload or payload[0] not in (0x11, 0x14, 0x2E, 0x31))
+                )
+                if can_use_stpx:
+                    # Omit r:1 so ATH1 + STCSEGR0 multi-frame ISO-TP replies and NRC 0x78 waits are never cut short
+                    raw_resp = self._send_at(f"STPXd:{hex_payload}", wait=0.02)
+                    if raw_resp.strip() == "?":
+                        # Older STN11xx firmware without STPX: permanently fall back to raw hex TX
+                        self._use_stpx = False
+                        raw_resp = self._send_at(hex_payload, wait=0.02)
+                else:
+                    raw_resp = self._send_at(hex_payload, wait=0.02)
 
             return self._parse_isotp_response(raw_resp, tx_id, rx_id)
         finally:
@@ -596,6 +618,44 @@ class Elm327StnAdapter(TransportAdapter):
             self._serial.timeout = old_timeout
 
         raise TimeoutError(f"Timed out waiting for deferred response from 0x{rx_id:03X}")
+
+    @staticmethod
+    def _parse_voltage_response(resp: str) -> float | None:
+        """Parse an ELM327 ATRV / STN STVR voltage line (e.g. '12.64V' -> 12.64)."""
+        for line in resp.splitlines():
+            match = re.match(r"^\s*(\d+(?:\.\d+)?)\s*V\s*$", line, re.IGNORECASE)
+            if not match:
+                continue
+            try:
+                val = float(match.group(1))
+            except ValueError:
+                continue
+            # Ignore 0.0V / sub-5V readings from budget ELM327 clones without an OBD pin-16 ADC
+            if 5.0 <= val <= 36.0:
+                return val
+            return None
+        return None
+
+    def read_voltage(self) -> float | None:
+        """Read vehicle battery voltage via STN STVR (preferred) or ELM327 ATRV."""
+        with self._io_lock:
+            if not self._connected or self._serial is None:
+                return None
+            cmds = ("STVR", "ATRV") if self._is_stn else ("ATRV",)
+            for cmd in cmds:
+                try:
+                    resp = self._send_at(cmd, wait=0.05)
+                except Exception:
+                    continue
+                if resp.strip() == "?":
+                    continue
+                val = self._parse_voltage_response(resp)
+                if val is not None:
+                    return val
+                # If adapter returned an explicit out-of-range voltage (e.g. 0.0V), don't loop unless STVR failed
+                if cmd == "ATRV":
+                    return None
+            return None
 
     def info(self) -> dict[str, str]:
         return {

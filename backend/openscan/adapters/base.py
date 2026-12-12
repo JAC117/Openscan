@@ -101,6 +101,10 @@ class TransportAdapter(ABC):
             f"Timed out waiting for deferred UDS response from 0x{rx_id:03X} (tx 0x{tx_id:03X})"
         )
 
+    def read_voltage(self) -> float | None:
+        """Read vehicle battery voltage in volts if supported by the adapter (e.g. ELM327 ATRV)."""
+        return None
+
     @abstractmethod
     def info(self) -> dict[str, str]:
         """Return adapter metadata (name, firmware, capabilities)."""

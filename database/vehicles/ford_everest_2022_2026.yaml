@@ -12413,8 +12413,8 @@ modules:
   bus: HS-CAN
   tx_id: 2016
   rx_id: 2024
-  part_number: N1WT-12A650-CA
-  strategy: N1WT-14C204-CA
+  part_number: MB3G-12A650-AVF
+  strategy: MB3G-14C204-AVF
   asbuilt_blocks:
   - block: 7E0-01-01
     did: 56832

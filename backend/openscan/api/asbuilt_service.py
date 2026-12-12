@@ -22,12 +22,17 @@ from ..asbuilt.formats import diff_asbuilt, parse_asbuilt_auto, serialize_abt
 from ..database.ford_modules import STANDARD_FORD_MODULES
 from ..database.loader import AsBuiltBlockDefinition, ModuleDefinition
 from ..protocols.uds import (
+    DID_ACTIVE_SESSION,
+    RESET_HARD,
     RESET_KEY_OFF_ON,
+    RESET_SOFT,
     SESSION_DEFAULT,
     SESSION_EXTENDED,
     UdsClient,
     UdsNegativeResponseError,
 )
+
+MIN_WRITE_BATTERY_VOLTAGE = 11.8
 from .models import (
     AffectedParameterDiff,
     AsBuiltBlockOut,
@@ -121,34 +126,59 @@ class AsBuiltService:
             range(0xDE00, 0xDE80),  # Standard Blocks 1..128
             range(0xDEA0, 0xDEB0),  # AWD / TCM Blocks 161..176
         )
-        for did_range in ranges:
-            consecutive_misses = 0
-            found_in_range = False
-            for did in did_range:
-                if did in known:
-                    found_raw[did] = known[did]
-                    consecutive_misses = 0
-                    found_in_range = True
-                    continue
-                if progress_cb is not None:
-                    lines_est = sum(max(1, (len(v) + 4) // 5) for v in {**known, **found_raw}.values())
-                    progress_cb(did, lines_est)
-                try:
-                    raw = uds.read_data_by_identifier(mod.tx_id, mod.rx_id, did)
-                    found_raw[did] = raw
-                    consecutive_misses = 0
-                    found_in_range = True
+        in_extended_session = False
+        tried_extended_session = False
+        try:
+            for did_range in ranges:
+                consecutive_misses = 0
+                found_in_range = False
+                for did in did_range:
+                    if did in known:
+                        found_raw[did] = known[did]
+                        consecutive_misses = 0
+                        found_in_range = True
+                        continue
                     if progress_cb is not None:
                         lines_est = sum(max(1, (len(v) + 4) // 5) for v in {**known, **found_raw}.values())
                         progress_cb(did, lines_est)
-                except UdsNegativeResponseError:
-                    consecutive_misses += 1
-                    if (not found_in_range and consecutive_misses >= 3) or (
-                        found_in_range and consecutive_misses >= 4
-                    ):
+                    try:
+                        raw = uds.read_data_by_identifier(mod.tx_id, mod.rx_id, did)
+                        found_raw[did] = raw
+                        consecutive_misses = 0
+                        found_in_range = True
+                        if progress_cb is not None:
+                            lines_est = sum(max(1, (len(v) + 4) // 5) for v in {**known, **found_raw}.values())
+                            progress_cb(did, lines_est)
+                    except UdsNegativeResponseError as exc:
+                        # Mirror FORScan: on first session/range miss, enter Extended Session (0x10 0x03) once and retry
+                        if not tried_extended_session and exc.nrc in (0x31, 0x33, 0x7F):
+                            tried_extended_session = True
+                            try:
+                                uds.diagnostic_session_control(mod.tx_id, mod.rx_id, SESSION_EXTENDED)
+                                in_extended_session = True
+                                raw = uds.read_data_by_identifier(mod.tx_id, mod.rx_id, did)
+                                found_raw[did] = raw
+                                consecutive_misses = 0
+                                found_in_range = True
+                                if progress_cb is not None:
+                                    lines_est = sum(max(1, (len(v) + 4) // 5) for v in {**known, **found_raw}.values())
+                                    progress_cb(did, lines_est)
+                                continue
+                            except (UdsNegativeResponseError, TimeoutError):
+                                pass
+                        consecutive_misses += 1
+                        if (not found_in_range and consecutive_misses >= 4) or (
+                            found_in_range and consecutive_misses >= 9
+                        ):
+                            break
+                    except TimeoutError:
                         break
-                except TimeoutError:
-                    break
+        finally:
+            if in_extended_session:
+                try:
+                    uds.diagnostic_session_control(mod.tx_id, mod.rx_id, SESSION_DEFAULT)
+                except Exception:
+                    pass
         return found_raw
 
     def read_module_live_blocks(
@@ -424,6 +454,16 @@ class AsBuiltService:
             if mod is None:
                 raise KeyError(f"Module {acronym} not found")
 
+            # Pre-write battery voltage safety check on real hardware adapters
+            is_sim = s._is_simulator_adapter(adapter)
+            if not is_sim:
+                voltage = adapter.read_voltage()
+                if voltage is not None and voltage < MIN_WRITE_BATTERY_VOLTAGE:
+                    raise RuntimeError(
+                        f"ECU Write blocked: battery voltage too low ({voltage:.1f}V < "
+                        f"{MIN_WRITE_BATTERY_VOLTAGE:.1f}V). Connect a battery charger before writing."
+                    )
+
             live = self.read_module_live_blocks(mod)
             assert s.active_profile is not None
             mod = s.active_profile.get_module(acronym) or mod
@@ -478,44 +518,58 @@ class AsBuiltService:
             last_keepalive = time.monotonic()
 
             attempted_dids: list[int] = []
-            try:
-                for did, full_payload in dids_to_write.items():
-                    if time.monotonic() - last_keepalive >= 2.5:
-                        uds.tester_present(mod.tx_id, mod.rx_id)
-                        last_keepalive = time.monotonic()
-                    attempted_dids.append(did)
-                    uds.write_data_by_identifier(mod.tx_id, mod.rx_id, did, full_payload)
-            except Exception as exc:
-                rollback_errors = self._rollback_dids(mod, uds, attempted_dids, original_dids)
-                msg = (
-                    f"As-Built write failed ({exc}); restored pre-write DID data "
-                    f"(backup {backup_meta.backup_id})."
-                )
-                if rollback_errors:
-                    msg += (
-                        " Rollback incomplete for DID(s): "
-                        + ", ".join(f"0x{d:04X}" for d in rollback_errors)
-                        + "."
-                    )
-                raise RuntimeError(msg) from exc
-
-            written_labels = sorted(changed_blocks.keys())
-
-            # 4. Verify readback before reset
             verified = True
-            for did, expected_payload in dids_to_write.items():
-                readback = uds.read_data_by_identifier(mod.tx_id, mod.rx_id, did)
-                if readback != expected_payload:
-                    verified = False
+            try:
+                try:
+                    for did, full_payload in dids_to_write.items():
+                        if time.monotonic() - last_keepalive >= 2.5:
+                            uds.tester_present(mod.tx_id, mod.rx_id)
+                            last_keepalive = time.monotonic()
+                        attempted_dids.append(did)
+                        uds.write_data_by_identifier(mod.tx_id, mod.rx_id, did, full_payload)
+                except Exception as exc:
+                    rollback_errors = self._rollback_dids(mod, uds, attempted_dids, original_dids)
+                    msg = (
+                        f"As-Built write failed ({exc}); restored pre-write DID data "
+                        f"(backup {backup_meta.backup_id})."
+                    )
+                    if rollback_errors:
+                        msg += (
+                            " Rollback incomplete for DID(s): "
+                            + ", ".join(f"0x{d:04X}" for d in rollback_errors)
+                            + "."
+                        )
+                    raise RuntimeError(msg) from exc
 
-            # 5. Optional ECU Key Off/On Reset (0x11 0x02) — never reset if readback verification failed
+                written_labels = sorted(changed_blocks.keys())
+
+                # 4. Verify readback and active session (0x22 0xD100) before exiting Extended Session
+                for did, expected_payload in dids_to_write.items():
+                    readback = uds.read_data_by_identifier(mod.tx_id, mod.rx_id, did)
+                    if readback != expected_payload:
+                        verified = False
+                try:
+                    uds.read_data_by_identifier(mod.tx_id, mod.rx_id, DID_ACTIVE_SESSION)
+                except Exception:
+                    pass
+            finally:
+                # Always return ECU to Default Session (0x10 0x01) to flush shadow buffers cleanly
+                try:
+                    uds.diagnostic_session_control(mod.tx_id, mod.rx_id, SESSION_DEFAULT)
+                except Exception:
+                    pass
+
+            # 5. Optional ECU Reset (Hard Reset 0x01 -> Key Off/On 0x02 -> Soft 0x03 fallback)
             did_reset = False
             if reset_module and verified:
-                uds.ecu_reset(mod.tx_id, mod.rx_id, RESET_KEY_OFF_ON)
+                if not is_sim:
+                    time.sleep(0.5)
+                uds.ecu_reset_with_fallback(
+                    mod.tx_id, mod.rx_id, (RESET_HARD, RESET_KEY_OFF_ON, RESET_SOFT)
+                )
                 did_reset = True
 
-            # 6. Allow real ECUs time to reboot after 0x11 0x02 before reading back live state
-            is_sim = s._is_simulator_adapter(adapter)
+            # 6. Allow real ECUs time to reboot after reset before reading back live state
             if did_reset and not is_sim:
                 time.sleep(1.5)
 

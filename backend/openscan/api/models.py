@@ -234,6 +234,7 @@ class DtcRecordOut(BaseModel):
     description: str
     ftb_description: str
     recommended_check: str
+    snapshots: dict[str, str] = {}
 
 
 class DtcScanResponse(BaseModel):

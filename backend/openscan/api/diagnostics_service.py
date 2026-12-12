@@ -38,7 +38,13 @@ class DiagnosticsService:
     def reset_caches(self) -> None:
         self._pid_mode_cache.clear()
 
-    def scan_dtcs(self, module_acronym: str | None = None) -> DtcScanResponse:
+    def scan_dtcs(
+        self,
+        module_acronym: str | None = None,
+        *,
+        status_mask: int = 0x8F,
+        include_snapshots: bool = True,
+    ) -> DtcScanResponse:
         with self._session._lock:
             adapter, uds, profile = self._session._require_connected()
             if module_acronym:
@@ -62,10 +68,32 @@ class DiagnosticsService:
                 adapter.set_bus(bus)
                 for mod in bus_mods:
                     try:
-                        raw_records = uds.read_dtc_by_status_mask(mod.tx_id, mod.rx_id, 0xFF)
+                        raw_records = uds.read_dtc_by_status_mask(mod.tx_id, mod.rx_id, status_mask)
                         scanned.append(mod.acronym)
                         decoded = self._session.dtc_dict.decode_uds_0x59_02(mod.acronym, raw_records)
-                        all_dtcs.extend(DtcRecordOut(**asdict(d)) for d in decoded)
+                        snapshots_supported = include_snapshots
+                        for d in decoded:
+                            snapshots: dict[str, str] = {}
+                            if snapshots_supported and len(d.raw_hex) >= 6:
+                                dtc_bytes = bytes.fromhex(d.raw_hex[:6])
+                                for rec_num in (0x10, 0x11):
+                                    try:
+                                        snap = uds.read_dtc_snapshot(
+                                            mod.tx_id, mod.rx_id, dtc_bytes, rec_num
+                                        )
+                                        if snap:
+                                            snapshots[f"{rec_num:02X}"] = snap.hex().upper()
+                                    except UdsNegativeResponseError as snap_exc:
+                                        if snap_exc.nrc in (0x11, 0x12):
+                                            snapshots_supported = False
+                                            break
+                                        continue
+                                    except TimeoutError:
+                                        snapshots_supported = False
+                                        break
+                                    except RuntimeError:
+                                        continue
+                            all_dtcs.append(DtcRecordOut(**asdict(d), snapshots=snapshots))
                     except Exception:
                         failed.append(mod.acronym)
                         continue

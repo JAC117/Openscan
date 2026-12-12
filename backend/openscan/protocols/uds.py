@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Callable
 
 if TYPE_CHECKING:
     from ..adapters.base import TransportAdapter
@@ -23,6 +23,8 @@ SID_NEGATIVE_RESPONSE = 0x7F
 DID_VIN = 0xF190
 DID_PART_NUMBER = 0xF113
 DID_STRATEGY = 0xF188
+DID_ACTIVE_SESSION = 0xD100
+DID_SW_DOWNLOAD_SPEC = 0xF162
 
 # Diagnostic Session Types
 SESSION_DEFAULT = 0x01
@@ -96,6 +98,8 @@ def describe_uds_payload(payload: bytes) -> str:
         return f"{name}{suffix} (0x{payload[1]:02X})"
     if base_sid == SID_READ_DTC_INFORMATION and len(payload) >= 2:
         return f"{name}{suffix} (Sub 0x{payload[1]:02X})"
+    if base_sid == SID_SECURITY_ACCESS and len(payload) >= 2:
+        return f"{name}{suffix} (Level 0x{payload[1]:02X})"
     if base_sid == SID_ROUTINE_CONTROL and len(payload) >= 4:
         rid = (payload[2] << 8) | payload[3]
         return f"{name}{suffix} RID 0x{rid:04X}"
@@ -160,8 +164,58 @@ class UdsClient:
     ) -> bytes:
         return self._request(tx_id, rx_id, bytes([SID_DIAGNOSTIC_SESSION_CONTROL, session]))
 
-    def ecu_reset(self, tx_id: int, rx_id: int, reset_type: int = RESET_KEY_OFF_ON) -> bytes:
+    def ecu_reset(self, tx_id: int, rx_id: int, reset_type: int = RESET_HARD) -> bytes:
         return self._request(tx_id, rx_id, bytes([SID_ECU_RESET, reset_type]))
+
+    def ecu_reset_with_fallback(
+        self,
+        tx_id: int,
+        rx_id: int,
+        preferred_order: tuple[int, ...] = (RESET_HARD, RESET_KEY_OFF_ON, RESET_SOFT),
+    ) -> int:
+        """Reset ECU trying preferred reset sub-functions in order on NRC 0x12/0x22/0x7E."""
+        last_err: Exception | None = None
+        for reset_type in preferred_order:
+            try:
+                self.ecu_reset(tx_id, rx_id, reset_type)
+                return reset_type
+            except UdsNegativeResponseError as exc:
+                if exc.nrc in (0x12, 0x22, 0x7E):
+                    last_err = exc
+                    continue
+                raise
+        if last_err is not None:
+            raise last_err
+        raise RuntimeError("No ECU reset sub-functions configured")
+
+    def security_access(
+        self,
+        tx_id: int,
+        rx_id: int,
+        *,
+        level: int = 0x03,
+        key_fn: Callable[[bytes], bytes] | None = None,
+    ) -> bytes:
+        """UDS 0x27 SecurityAccess: request seed (odd level) and optionally send key (level + 1)."""
+        if level <= 0 or level % 2 == 0:
+            raise ValueError(f"SecurityAccess seed level must be an odd positive byte, got 0x{level:02X}")
+        seed_resp = self._request(tx_id, rx_id, bytes([SID_SECURITY_ACCESS, level & 0xFF]))
+        if len(seed_resp) < 2 or seed_resp[1] != (level & 0xFF):
+            raise RuntimeError(f"Unexpected SecurityAccess seed response for level 0x{level:02X}")
+        seed = seed_resp[2:]
+        # ISO 14229-1: an all-zero seed indicates the security level is already unlocked
+        if not seed or all(b == 0 for b in seed):
+            return seed
+        if key_fn is None:
+            return seed
+        key = key_fn(seed)
+        key_level = (level + 1) & 0xFF
+        key_resp = self._request(
+            tx_id, rx_id, bytes([SID_SECURITY_ACCESS, key_level]) + key
+        )
+        if len(key_resp) < 2 or key_resp[1] != key_level:
+            raise RuntimeError(f"Unexpected SecurityAccess key response for level 0x{key_level:02X}")
+        return seed
 
     def read_data_by_identifier(
         self, tx_id: int, rx_id: int, did: int, timeout: float = 5.0
@@ -189,7 +243,7 @@ class UdsClient:
             raise RuntimeError(f"UDS WriteDataByIdentifier DID mismatch for 0x{did:04X}")
 
     def read_dtc_by_status_mask(
-        self, tx_id: int, rx_id: int, status_mask: int = 0xFF
+        self, tx_id: int, rx_id: int, status_mask: int = 0x8F
     ) -> bytes:
         """UDS 0x19 0x02 reportDTCByStatusMask. Returns raw DTC+status records after availability mask."""
         req = bytes([SID_READ_DTC_INFORMATION, 0x02, status_mask & 0xFF])
@@ -197,6 +251,18 @@ class UdsClient:
         if len(resp) < 3 or resp[1] != 0x02:
             raise RuntimeError("Unexpected UDS ReadDTCInformation response format")
         return resp[3:]
+
+    def read_dtc_snapshot(
+        self, tx_id: int, rx_id: int, dtc_bytes: bytes, record_number: int = 0x10
+    ) -> bytes:
+        """UDS 0x19 0x04 reportDTCSnapshotRecordByDTCNumber. Returns raw snapshot bytes after DTC+status."""
+        if len(dtc_bytes) != 3:
+            raise ValueError(f"DTC must be 3 bytes, got {len(dtc_bytes)}")
+        req = bytes([SID_READ_DTC_INFORMATION, 0x04]) + dtc_bytes + bytes([record_number & 0xFF])
+        resp = self._request(tx_id, rx_id, req)
+        if len(resp) < 6 or resp[1] != 0x04:
+            raise RuntimeError("Unexpected UDS ReadDTCSnapshotRecord response format")
+        return resp[6:]
 
     def clear_diagnostic_information(
         self, tx_id: int, rx_id: int, group_of_dtc: int = 0xFFFFFF

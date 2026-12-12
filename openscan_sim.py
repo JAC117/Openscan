@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""Openscan Standalone Virtual Ford ECU Simulator + Configuration UI.
+"""Openscan Standalone Virtual Ford ECU Simulator + FORScan Communications Inspector.
 
 Runs completely separately from the main Openscan application and exposes:
-  1. ELM327 / STN2120 TCP endpoint (default: socket://127.0.0.1:35000)
-  2. Simulator Configuration Web UI (default: http://127.0.0.1:35001) to switch
-     vehicles, set custom VINs, and upload real .abt / .ab / Master_Backup.zip dumps.
+  1. FORScan-compatible ELM327 / STN2120 TCP endpoint (default: 127.0.0.1:35000)
+  2. Simulator Web UI & Live Communications Inspector (default: http://127.0.0.1:35001)
+     to switch vehicles, upload real .abt / .ab / Master_Backup.zip dumps, and read/export
+     all AT/ST/OBD-II/UDS traffic exchanged with FORScan or Openscan.
 
 Usage:
     python openscan_sim.py
-    python openscan_sim.py --profile ford_mustang_2015_2023 --port 35000 --ui-port 35001
+    python openscan_sim.py --profile ford_everest_2022_2026 --log-file forscan_capture.jsonl
 """
 
 from __future__ import annotations
@@ -48,7 +49,7 @@ def main() -> int:
     db = VehicleDatabase()
     profile_ids = ["blank_vehicle", *[p.id for p in db.list_profiles()]]
 
-    parser = argparse.ArgumentParser(description="Openscan Standalone Virtual Ford ECU Simulator")
+    parser = argparse.ArgumentParser(description="Openscan Standalone Virtual Ford ECU Simulator (FORScan-ready)")
     parser.add_argument(
         "--profile",
         default="ford_f150_2015_2020",
@@ -56,26 +57,40 @@ def main() -> int:
         help="Initial vehicle profile to simulate",
     )
     parser.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1)")
-    parser.add_argument("--port", type=int, default=35000, help="ELM327 TCP port (default: 35000)")
-    parser.add_argument("--ui-port", type=int, default=35001, help="Config Web UI port (default: 35001)")
+    parser.add_argument("--port", type=int, default=35000, help="ELM327/STN TCP port (default: 35000)")
+    parser.add_argument("--ui-port", type=int, default=35001, help="Config & Comms Inspector UI port (default: 35001)")
+    parser.add_argument("--voltage", type=float, default=12.6, help="Simulated battery voltage for ATRV/STVR (default: 12.6)")
+    parser.add_argument("--log-file", default=None, help="Optional path to append all captured traffic as JSONL")
     parser.add_argument("--no-browser", action="store_true", help="Do not auto-open the config UI")
     args = parser.parse_args()
 
-    server = Elm327TcpSimulatorServer(profile_id=args.profile, host=args.host, port=args.port)
+    server = Elm327TcpSimulatorServer(
+        profile_id=args.profile,
+        host=args.host,
+        port=args.port,
+        battery_voltage=args.voltage,
+        log_file=args.log_file,
+    )
     server.start()
 
     ui_url = f"http://{args.host}:{args.ui_port}"
-    print("========================================================")
-    print("  Openscan Standalone Virtual Ford ECU Simulator (STN)  ")
-    print("========================================================")
-    print(f"  Vehicle   : {server.profile.display_name}")
-    print(f"  VIN       : {server.active_vin}")
-    print(f"  ELM327 TCP: {server.url}")
-    print(f"  Config UI : {ui_url}")
-    print("--------------------------------------------------------")
-    print("  Open Config UI to change vehicles or upload .abt/.zip")
+    print("============================================================")
+    print("  Openscan Standalone Virtual Ford ECU Simulator (FORScan)  ")
+    print("============================================================")
+    print(f"  Vehicle     : {server.profile.display_name}")
+    print(f"  VIN         : {server.active_vin}")
+    print(f"  Battery     : {server.battery_voltage:.1f}V")
+    print(f"  ELM/STN TCP : {server.url}")
+    print(f"  Inspector UI: {ui_url}")
+    if args.log_file:
+        print(f"  Log File    : {args.log_file}")
+    print("------------------------------------------------------------")
+    print("  FORScan Setup (Windows):")
+    print("    Settings -> Connection -> Type: WiFi")
+    print(f"    IP Address: {args.host}   Port: {server.actual_port}")
+    print("  Open Inspector UI to watch & export all live traffic.")
     print("  Press Ctrl+C to stop the simulator.")
-    print("========================================================")
+    print("============================================================")
 
     if not args.no_browser:
         def _open() -> None:
